@@ -1,0 +1,252 @@
+class_name SettingsPanel
+extends Control
+## The settings menu behind the gear icon: pick a car and colour, police
+## chase, engine sound, dial side, volumes and zoom. Big buttons for small hands.
+
+signal changed(what: String)
+signal closed
+
+var settings: GameSettings
+var _car_buttons := {}
+var _colour_buttons: Array = []
+var _engine_buttons := {}
+var _box: VBoxContainer
+var _thumbs := {}
+
+func setup(s: GameSettings, thumbs := {}) -> void:
+	settings = s
+	_thumbs = thumbs
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = _make_theme()
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.1, 0.2, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 60; panel.offset_right = -60; panel.offset_top = 30; panel.offset_bottom = -30
+	add_child(panel)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	panel.add_child(outer)
+	var top := HBoxContainer.new()
+	outer.add_child(top)
+	var title := Label.new()
+	title.text = "Settings"
+	title.add_theme_font_size_override("font_size", 46)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	var close := Button.new()
+	close.text = "  Drive!  "
+	close.add_theme_font_size_override("font_size", 38)
+	close.add_theme_stylebox_override("normal", _box_style(Color("38b000")))
+	close.add_theme_stylebox_override("hover", _box_style(Color("4cc400")))
+	close.add_theme_stylebox_override("pressed", _box_style(Color("2d8c00")))
+	close.pressed.connect(func(): closed.emit())
+	top.add_child(close)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	_box = VBoxContainer.new()
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_box.add_theme_constant_override("separation", 14)
+	scroll.add_child(_box)
+	_build()
+	refresh()
+
+func _process(_dt: float) -> void:
+	var vs := get_viewport_rect().size
+	if size != vs:
+		position = Vector2.ZERO
+		size = vs
+
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 28
+	t.set_stylebox("panel", "PanelContainer", _box_style(Color(1, 1, 1, 0.96), 28, 22))
+	t.set_stylebox("normal", "Button", _box_style(Color("e9f1ff")))
+	t.set_stylebox("hover", "Button", _box_style(Color("d6e6ff")))
+	t.set_stylebox("pressed", "Button", _box_style(Color("b8d4ff")))
+	t.set_stylebox("disabled", "Button", _box_style(Color("eeeeee")))
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_color("font_color", "Button", Color("223"))
+	t.set_color("font_hover_color", "Button", Color("223"))
+	t.set_color("font_pressed_color", "Button", Color("223"))
+	t.set_color("font_disabled_color", "Button", Color("999"))
+	t.set_color("font_color", "Label", Color("223"))
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("3a86ff")
+	grab.set_corner_radius_all(14)
+	t.set_stylebox("slider", "HSlider", _box_style(Color("dde6f5"), 10, 6))
+	t.set_stylebox("grabber_area", "HSlider", grab)
+	t.set_stylebox("grabber_area_highlight", "HSlider", grab)
+	t.set_icon("grabber", "HSlider", _circle_icon(Color("3a86ff"), 22))
+	t.set_icon("grabber_highlight", "HSlider", _circle_icon(Color("5a9cff"), 22))
+	return t
+
+func _circle_icon(c: Color, r: int) -> Texture2D:
+	var img := Image.create(r * 2, r * 2, false, Image.FORMAT_RGBA8)
+	for y in r * 2:
+		for x in r * 2:
+			var d := Vector2(x - r + 0.5, y - r + 0.5).length()
+			var a := clampf(r - d, 0.0, 1.0)
+			var col := c if d < r - 3 else Color.WHITE
+			col.a = a
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+func _box_style(c: Color, radius := 18, pad := 12) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = pad; s.content_margin_right = pad
+	s.content_margin_top = pad * 0.6; s.content_margin_bottom = pad * 0.6
+	return s
+
+func _section(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 34)
+	l.add_theme_color_override("font_color", Color("3a5ba0"))
+	_box.add_child(l)
+
+func _row() -> HFlowContainer:
+	var r := HFlowContainer.new()
+	r.add_theme_constant_override("h_separation", 12)
+	r.add_theme_constant_override("v_separation", 12)
+	_box.add_child(r)
+	return r
+
+func _build() -> void:
+	_section("Pick your car")
+	var cars := _row()
+	for c in GameData.CARS:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(190, 150)
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.expand_icon = true
+		if _thumbs.has(c.id):
+			b.icon = _thumbs[c.id]
+		b.add_theme_font_size_override("font_size", 22)
+		b.pressed.connect(_on_car.bind(c.id))
+		cars.add_child(b)
+		_car_buttons[c.id] = b
+
+	_section("Colour")
+	var cols := _row()
+	for i in GameData.COLOURS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(84, 84)
+		b.add_theme_stylebox_override("normal", _box_style(GameData.COLOURS[i], 42))
+		b.add_theme_stylebox_override("hover", _box_style(GameData.COLOURS[i].lightened(0.15), 42))
+		b.add_theme_stylebox_override("pressed", _box_style(GameData.COLOURS[i].darkened(0.15), 42))
+		b.pressed.connect(_on_colour.bind(i))
+		cols.add_child(b)
+		_colour_buttons.append(b)
+
+	_section("Game")
+	var mode := _row()
+	_toggle(mode, "Free driving", func(): return not settings.police_mode, func(): settings.police_mode = false; _emit("mode"))
+	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; _emit("mode"))
+
+	_section("Engine sound")
+	var eng := _row()
+	for e in GameData.ENGINES:
+		var b := Button.new()
+		b.text = GameData.ENGINE_LABELS[e]
+		b.custom_minimum_size = Vector2(170, 70)
+		b.pressed.connect(func(): settings.engine_sound = e; _emit("engine"))
+		eng.add_child(b)
+		_engine_buttons[e] = b
+
+	_section("Steering dial")
+	var side := _row()
+	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
+	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
+
+	_section("Sound")
+	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))
+	_slider("Effects", settings.effects_volume, func(v): settings.effects_volume = v; changed.emit("volume"))
+	_slider("Music", settings.music_volume, func(v): settings.music_volume = v; changed.emit("volume"))
+
+	_section("Zoom")
+	_slider("Near  /  far", inverse_lerp(0.6, 1.6, settings.zoom), func(v): settings.zoom = lerpf(0.6, 1.6, v); changed.emit("zoom"))
+
+	_section("For grown-ups")
+	var par := _row()
+	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
+	_toggle(par, "Extra pretty graphics (fast tablets)", func(): return settings.pretty, func(): settings.pretty = not settings.pretty; _emit("graphics"))
+	var credits := Label.new()
+	credits.text = "3D models: Kenney (kenney.nl), CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
+	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits.add_theme_font_size_override("font_size", 18)
+	credits.add_theme_color_override("font_color", Color("667"))
+	_box.add_child(credits)
+
+var _toggles: Array = []
+
+func _toggle(parent: Control, text: String, is_on: Callable, on_press: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(260, 70)
+	b.pressed.connect(on_press)
+	parent.add_child(b)
+	_toggles.append([b, is_on])
+
+func _slider(label: String, value: float, on_change: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.01
+	s.value = value
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(0, 60)
+	s.value_changed.connect(on_change)
+	row.add_child(s)
+	_box.add_child(row)
+
+func _emit(what: String) -> void:
+	refresh()
+	changed.emit(what)
+
+func _on_car(id: String) -> void:
+	var c := GameData.car_by_id(id)
+	if not settings.is_unlocked(c):
+		changed.emit("locked")
+		return
+	settings.car_id = id
+	settings.police_mode = false
+	_emit("car")
+
+func _on_colour(i: int) -> void:
+	settings.colour = i
+	_emit("colour")
+
+func refresh() -> void:
+	for c in GameData.CARS:
+		var b: Button = _car_buttons[c.id]
+		var unlocked := settings.is_unlocked(c)
+		b.text = c.label if unlocked else "%s\n%d stars" % [c.label, c.stars]
+		b.modulate = Color.WHITE if unlocked else Color(1, 1, 1, 0.55)
+		var sel: bool = c.id == settings.car_id and not settings.police_mode
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if sel else Color("e9f1ff")))
+	for i in _colour_buttons.size():
+		var b: Button = _colour_buttons[i]
+		b.text = "✓" if i == settings.colour else ""
+		b.add_theme_color_override("font_color", Color.BLACK if i in [2, 8] else Color.WHITE)
+	for e in _engine_buttons:
+		var b: Button = _engine_buttons[e]
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if e == settings.engine_sound else Color("e9f1ff")))
+	for t in _toggles:
+		var b: Button = t[0]
+		var on: bool = t[1].call()
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if on else Color("e9f1ff")))

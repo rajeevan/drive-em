@@ -34,6 +34,8 @@ var car_wash := {}
 var water_areas: Array = []  # Rect2 or {c, r}
 
 var _batches := {}           # "path|chunk" -> {path, xforms: []}
+## Every static model placed, as [path, Transform3D, flat] (used by the 2D baker).
+var recorded: Array = []
 var _parts_cache := {}
 var _scene_cache := {}
 
@@ -107,6 +109,7 @@ static func _recolour(mesh: Mesh) -> Mesh:
 ## Places a static model (batched). Returns its transform.
 func put(path: String, x: float, z: float, rot := 0.0, s := 1.0, y := 0.0, flat := false) -> Transform3D:
 	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3(s, 1.0 if flat else s, s)), Vector3(x, y, z))
+	recorded.append([path, t, flat])
 	var key := "%s|%d|%d" % [path, floori((x + HALF + 40.0) / CHUNK), floori((z + HALF + 40.0) / CHUNK)]
 	if not _batches.has(key):
 		_batches[key] = {"path": path, "xforms": []}

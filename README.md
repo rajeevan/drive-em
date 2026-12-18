@@ -2,8 +2,9 @@
 
 An open-world driving game for young kids.
 
-**Current version (0.4+): the Godot project in [`godot/`](godot/README.md).** The Kotlin + OpenGL
-version below (0.1 to 0.3) is kept for reference.
+**Current version (0.5+): the 2D Godot project with a 3D look in [`godot2d/`](godot2d/README.md).**
+The 3D Godot version (0.4) is in [`godot/`](godot/README.md) and also holds the baking tool for
+the 2D pictures. The Kotlin + OpenGL version below (0.1 to 0.3) is kept for reference.
 
 Drive a cartoon car around a bright toy town, collect stars, honk funny horns.
 Nothing to fail: bumping into things just bounces you back with a "boing".
