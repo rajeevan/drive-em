@@ -29,6 +29,11 @@ class GlMesh(vertices: FloatArray) {
         GLES30.glBindVertexArray(0)
     }
 
+    fun release() {
+        GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
+        GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
+    }
+
     fun draw() {
         if (vertexCount == 0) return
         GLES30.glBindVertexArray(vao)

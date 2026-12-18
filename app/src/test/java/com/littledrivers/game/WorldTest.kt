@@ -85,6 +85,30 @@ class WorldTest {
         assertTrue(car.reversing)
     }
 
+    /** Standing still and asking for reverse: no brakes, no waiting, just reverse. */
+    @Test
+    fun reversesStraightAwayWhenStopped() {
+        val car = Car()
+        val input = GameInput()
+        input.throttle = -1f
+        car.update(1f / 60f, input, World())
+        assertTrue(car.reversing)
+        assertFalse(car.braking)
+    }
+
+    /** Every car shape builds without errors and has a sensible size. */
+    @Test
+    fun allCarShapesBuild() {
+        for (shape in CarShape.entries) {
+            val body = CarModel.buildBody(shape, Rgb.hex(0x3A86FF))
+            assertTrue(body.isNotEmpty())
+            for (i in body.indices step MeshBuilder.FLOATS_PER_VERTEX) {
+                assertFalse("NaN in ${shape.name}", body[i].isNaN() || body[i + 1].isNaN() || body[i + 2].isNaN() || body[i + 3].isNaN())
+                assertTrue(body[i + 1] >= 0f && body[i + 1] < 3f)
+            }
+        }
+    }
+
     /** Dumps meshes for the offline preview renderer (only when PREVIEW_DIR is set). */
     @Test
     fun dumpMeshes() {
@@ -93,10 +117,15 @@ class WorldTest {
             for (f in data) o.writeFloat(f)
         }
         dump("world", world.staticMesh.toArray())
-        dump("car", Car.buildBody(Rgb.hex(0xE63946)))
-        dump("wheel", Car.buildWheel())
-        for ((n, pcm) in listOf("engine" to Synth.engineLoop(), "squeal" to Synth.brakeSqueal(), "reverse" to Synth.reverseBeep()))
+        dump("car", CarModel.buildBody(CarShape.CLASSIC, Rgb.hex(0xE63946)))
+        dump("wheel", CarModel.buildWheel(CarShape.CLASSIC))
+        for (e in EngineSound.entries) File(dir, "engine_${e.name.lowercase()}.wav").writeBytes(Synth.wav(Synth.engine(e)))
+        for ((n, pcm) in listOf("squeal" to Synth.brakeSqueal(), "reverse" to Synth.reverseBeep()))
             File(dir, "$n.wav").writeBytes(Synth.wav(pcm))
+        for (shape in CarShape.entries) {
+            dump("car_${shape.name.lowercase()}", CarModel.buildBody(shape, Rgb.hex(0xE63946)))
+            dump("wheel_${shape.name.lowercase()}", CarModel.buildWheel(shape))
+        }
         File(dir, "stars.txt").writeText(world.stars.joinToString("\n") { "${it.x} ${it.z}" })
     }
 }

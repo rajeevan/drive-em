@@ -13,6 +13,8 @@ import android.widget.FrameLayout
 class MainActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var sounds: Sounds
+    private lateinit var settings: Settings
+    private lateinit var settingsPanel: SettingsPanel
     private val input = GameInput()
     private val state = GameState()
 
@@ -22,20 +24,29 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        sounds = Sounds(this)
+        settings = Settings(this)
+        sounds = Sounds(this, settings)
 
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
             setEGLConfigChooser(8, 8, 8, 8, 16, 0)
             preserveEGLContextOnPause = true
-            setRenderer(GameRenderer(input, state, sounds))
+            setRenderer(GameRenderer(input, state, sounds, settings))
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
-        val pad = ControlPadView(this, input, state).apply { onHorn = { sounds.horn() } }
+        settingsPanel = SettingsPanel(this, settings) { hideSystemBars() }
+        val pad = ControlPadView(this, input, state, settings).apply {
+            onHorn = { sounds.horn() }
+            onSettings = {
+                input.steer = 0f; input.throttle = 0f
+                settingsPanel.open()
+            }
+        }
 
         setContentView(FrameLayout(this).apply {
             addView(glView)
             addView(pad)
+            addView(settingsPanel)
         })
         hideSystemBars()
     }
@@ -67,6 +78,11 @@ class MainActivity : Activity() {
         sounds.resume()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settingsPanel.isOpen) settingsPanel.close() else super.onBackPressed()
+    }
+
     override fun onPause() {
         input.steer = 0f; input.throttle = 0f
         glView.onPause()
@@ -85,6 +101,7 @@ class MainActivity : Activity() {
     }
 
     private fun setKey(code: Int, down: Boolean): Boolean {
+        if (settingsPanel.isOpen) return false
         when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> kLeft = down
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> kRight = down

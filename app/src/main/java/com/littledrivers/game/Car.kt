@@ -18,6 +18,8 @@ class Car {
     var speed = 0f
     var steerAngle = 0f   // visual front wheel angle (radians)
     var wheelSpin = 0f    // visual wheel rotation (radians)
+    /** Radius of the current car's wheels (for the spin animation). */
+    var wheelR = 0.56f
     var wobble = 0f       // 0..1 squash after a bump, decays
     var bumpCooldown = 0f
     var hop = 0f          // height of the little cartoon jump after a bump
@@ -65,13 +67,20 @@ class Car {
             if ((speed * gear) > top && (speed * gear) - top < 0.5f) speed = top * gear
         } else {
             // asked for the other direction: brake first, wait a moment, then change gear
-            if (abs(speed) > 0.05f) {
+            if (abs(speed) > 0.3f) {
                 braking = true
                 if (!wasBraking && abs(speed) > 5f) brakeSqueal = true
                 val f = BRAKE * dt
                 speed = if (abs(speed) <= f) 0f else speed - f * sign(speed)
                 stoppedFor = 0f
+            } else if (!wasBraking) {
+                // already standing still: change gear straight away, no brakes needed
+                speed = 0f
+                gear = want
+                gearChanged = true
+                stoppedFor = 0f
             } else {
+                // just braked to a stop: hold the brakes a moment, then change gear
                 speed = 0f
                 braking = true
                 stoppedFor += dt
@@ -85,16 +94,20 @@ class Car {
         }
         speed = speed.coerceIn(-MAX_REVERSE, MAX_SPEED)
 
-        // --- steering (turn rate grows with speed so the car never spins on the spot)
-        val targetSteer = -steer * 0.5f
-        steerAngle += (targetSteer - steerAngle) * minOf(1f, dt * 10f)
-        val speedFactor = (abs(speed) / 6f).coerceAtMost(1f)
-        heading += -steer * TURN_RATE * speedFactor * sign(speed) * dt
+        // --- steering, relative to speed like a real car: the car turns along a circle,
+        // so it turns slowly when crawling, and the circle gets wider at high speed
+        // so fast driving stays smooth instead of twitchy. No turning when stopped.
+        val v = abs(speed)
+        val wheelLock = 0.55f / (1f + v / 9f)            // front wheels turn less when going fast
+        val targetSteer = -steer * wheelLock
+        steerAngle += (targetSteer - steerAngle) * minOf(1f, dt * 8f)
+        val turnRadius = MIN_TURN_RADIUS + v * TURN_RADIUS_PER_SPEED
+        heading += -steer * (v / turnRadius) * sign(speed) * dt
 
         // --- move
         x += sin(heading) * speed * dt
         z += cos(heading) * speed * dt
-        wheelSpin += speed * dt / WHEEL_R
+        wheelSpin += speed * dt / wheelR
 
         // --- collisions
         var bump = 0f
@@ -148,18 +161,9 @@ class Car {
         const val BRAKE = 22f
         const val ROLL = 5f
         const val GEAR_PAUSE = 0.35f
-        const val TURN_RATE = 1.9f
+        const val MIN_TURN_RADIUS = 4.5f
+        const val TURN_RADIUS_PER_SPEED = 0.4f
         const val RADIUS = 1.7f
-        const val WHEEL_R = CarModel.WHEEL_R
 
-        fun buildBody(paint: Rgb) = CarModel.buildBody(paint)
-        fun buildWheel() = CarModel.buildWheel()
-        fun buildShadow() = CarModel.buildShadow()
-
-        /** Wheel positions (x, y, z) in car space; first two are the front wheels. */
-        val WHEELS = arrayOf(
-            floatArrayOf(-CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_FRONT), floatArrayOf(CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_FRONT),
-            floatArrayOf(-CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_REAR), floatArrayOf(CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_REAR),
-        )
     }
 }

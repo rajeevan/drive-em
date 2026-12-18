@@ -10,7 +10,10 @@ Nothing to fail: bumping into things just bounces you back with a "boing".
   Up = forwards, down = backwards, sideways = turn. Further from the centre = faster.
   Changing between forwards and backwards always brakes to a stop first (brake lights, squeak),
   then reverses with white reversing lights and beeps.
-- Yellow button (bottom right): random funny horn (beep, quack, moo, trumpet)
+- Yellow button (opposite corner): random funny horn (beep, quack, moo, trumpet)
+- Gear icon (top middle): settings. Dial on the left or right, engine and effects volume,
+  zoom, engine sound (family car, sports car, big truck, electric, putt-putt boat),
+  car shape (classic, sports, jeep, bubble) and colour. Saved on the device.
 - Keyboard/gamepad also work: arrows or WASD, space for the horn
 
 ## Build
@@ -26,5 +29,6 @@ The release build is signed with the debug key so it can be sideloaded for testi
 - `Car.kt`: arcade physics, brake-before-reverse gears, cartoon bounce/hop/wobble
 - `CarModel.kt`: the rounded car (lofted body with wheel arches, glass cabin, lamps, wheels)
 - `GameRenderer.kt`: game loop, camera (`CAM_HEIGHT`, `CAM_BACK`), drawing, confetti
-- `ControlPadView.kt`: on-screen pad, star counter, mini-map
+- `ControlPadView.kt`: driving dial, horn, gear icon, star counter, mini-map
+- `Settings.kt` / `SettingsPanel.kt`: saved options and the settings screen
 - `Sounds.kt`: all sounds synthesised at start-up (no audio files)

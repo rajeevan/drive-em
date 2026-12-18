@@ -21,6 +21,7 @@ class ControlPadView(
     context: Context,
     private val input: GameInput,
     private val state: GameState,
+    private val settings: Settings,
 ) : View(context) {
 
     private class Button {
@@ -38,6 +39,11 @@ class ControlPadView(
     private var knobDy = 0f
 
     private val horn = Button()
+    private val gear = Button()
+    private var laidOutRight: Boolean? = null
+
+    /** Set by the activity: opens the settings screen. */
+    var onSettings: (() -> Unit)? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -50,12 +56,21 @@ class ControlPadView(
     /** Set by the activity: called on the UI thread when the horn is tapped. */
     var onHorn: (() -> Unit)? = null
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutControls()
+
+    /** Places the dial on the left or right (from settings) and the horn on the other side. */
+    private fun layoutControls() {
+        val w = width; val h = height
+        if (w == 0 || h == 0) return
         val u = min(w, h) / 100f
+        val right = settings.padOnRight
+        laidOutRight = right
         dialR = 20f * u
-        dialX = 7f * u + dialR
+        dialX = if (right) w - 7f * u - dialR else 7f * u + dialR
         dialY = h - 7f * u - dialR
-        horn.apply { r = 9f * u; cx = w - 8f * u - r; cy = h - 9f * u - r }
+        horn.apply { r = 9f * u; cx = if (right) 8f * u + r else w - 8f * u - r; cy = h - 9f * u - r }
+        // gear icon: top middle, small, away from the driving controls
+        gear.apply { r = 5f * u; cx = w / 2f; cy = 4f * u + r }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -69,6 +84,9 @@ class ControlPadView(
                     moveKnob(x, y)
                 } else if (horn.hit(x, y)) {
                     horn.pressed = true
+                } else if (gear.hit(x, y)) {
+                    releaseKnob()
+                    onSettings?.invoke()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -121,6 +139,8 @@ class ControlPadView(
 
     // ------------------------------------------------------------------ drawing
     override fun onDraw(canvas: Canvas) {
+        if (laidOutRight != settings.padOnRight) layoutControls()
+        drawGear(canvas)
         drawPad(canvas)
         drawStarCounter(canvas)
         drawMiniMap(canvas)
@@ -181,6 +201,24 @@ class ControlPadView(
         c.drawPath(path, fill)
         fill.color = 0xFFE63946.toInt()
         c.drawCircle(horn.cx - s * 0.5f, hy, s * 0.25f, fill)
+    }
+
+    private fun drawGear(c: Canvas) {
+        val r = gear.r
+        fill.color = Color.BLACK; fill.alpha = 70
+        c.drawCircle(gear.cx, gear.cy, r * 1.05f, fill)
+        fill.color = Color.WHITE; fill.alpha = 235
+        // cog: 8 teeth around a ring
+        for (i in 0 until 8) {
+            c.save()
+            c.rotate(i * 45f, gear.cx, gear.cy)
+            rect.set(gear.cx - r * 0.16f, gear.cy - r * 0.82f, gear.cx + r * 0.16f, gear.cy - r * 0.45f)
+            c.drawRoundRect(rect, r * 0.05f, r * 0.05f, fill)
+            c.restore()
+        }
+        c.drawCircle(gear.cx, gear.cy, r * 0.55f, fill)
+        fill.color = Color.BLACK; fill.alpha = 120
+        c.drawCircle(gear.cx, gear.cy, r * 0.24f, fill)
     }
 
     /** Small triangle on the dial rim; angle 0 = up, clockwise. */

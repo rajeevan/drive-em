@@ -15,6 +15,7 @@ class GameRenderer(
     private val input: GameInput,
     private val state: GameState,
     private val sounds: Sounds,
+    private val settings: Settings,
 ) : GLSurfaceView.Renderer {
 
     private val world = World()
@@ -68,17 +69,31 @@ class GameRenderer(
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         shader = Shader()
         worldMesh = GlMesh(world.staticMesh.toArray())
-        carMesh = GlMesh(Car.buildBody(Rgb.hex(0xE63946)))
-        wheelMesh = GlMesh(Car.buildWheel())
-        shadowMesh = GlMesh(Car.buildShadow())
+        buildCarMeshes()
         starMesh = GlMesh(buildStar())
-        brakeMesh = GlMesh(CarModel.buildBrakeLamps())
-        reverseMesh = GlMesh(CarModel.buildReverseLamps())
         glowMesh = GlMesh(CarModel.buildGlow())
         cubeMesh = GlMesh(MeshBuilder().apply { boxC(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, Rgb(1f, 1f, 1f), true) }.toArray())
         camHeading = car.heading
         publishStars()
         lastNanos = System.nanoTime()
+    }
+
+    private var builtCarVersion = -1
+    private lateinit var carShape: CarShape
+    private lateinit var wheelPos: Array<FloatArray>
+
+    /** (Re)builds the car for the shape and colour chosen in settings. GL thread only. */
+    private fun buildCarMeshes() {
+        builtCarVersion = settings.carVersion
+        carShape = settings.carShape
+        if (::carMesh.isInitialized) listOf(carMesh, wheelMesh, shadowMesh, brakeMesh, reverseMesh).forEach { it.release() }
+        carMesh = GlMesh(CarModel.buildBody(carShape, Rgb.hex(settings.carColour)))
+        wheelMesh = GlMesh(CarModel.buildWheel(carShape))
+        shadowMesh = GlMesh(CarModel.buildShadow(carShape))
+        brakeMesh = GlMesh(CarModel.buildBrakeLamps(carShape))
+        reverseMesh = GlMesh(CarModel.buildReverseLamps(carShape))
+        wheelPos = CarModel.wheels(carShape)
+        car.wheelR = carShape.wheelR
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -146,7 +161,7 @@ class GameRenderer(
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, car.x, 0f, car.z)
             Matrix.rotateM(model, 0, Math.toDegrees(car.heading.toDouble()).toFloat(), 0f, 1f, 0f)
-            Matrix.translateM(model, 0, 0f, 0f, -3.1f)
+            Matrix.translateM(model, 0, 0f, 0f, carShape.lenRear - 0.9f)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
             GLES30.glDepthMask(false)
@@ -219,6 +234,7 @@ class GameRenderer(
 
     // ------------------------------------------------------------------ drawing
     private fun draw() {
+        if (settings.carVersion != builtCarVersion) buildCarMeshes()
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         updateCamera()
         shader.use(camX, camY, camZ, sky)
@@ -257,7 +273,7 @@ class GameRenderer(
         drawMesh(carMesh, shine = 1f)
         if (car.braking) drawMesh(brakeMesh, emissive = 1f, tint = 0.15f)
         if (car.reversing) drawMesh(reverseMesh, emissive = 1f)
-        for ((i, p) in Car.WHEELS.withIndex()) {
+        for ((i, p) in wheelPos.withIndex()) {
             System.arraycopy(tmp, 0, model, 0, 16)
             Matrix.translateM(model, 0, p[0], p[1], p[2])
             if (i < 2) Matrix.rotateM(model, 0, Math.toDegrees(car.steerAngle.toDouble()).toFloat(), 0f, 1f, 0f)
@@ -270,7 +286,7 @@ class GameRenderer(
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, car.x, 0f, car.z)
             Matrix.rotateM(model, 0, Math.toDegrees(car.heading.toDouble()).toFloat(), 0f, 1f, 0f)
-            Matrix.translateM(model, 0, 0f, 0f, -3.1f)
+            Matrix.translateM(model, 0, 0f, 0f, carShape.lenRear - 0.9f)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
             GLES30.glDepthMask(false)
@@ -305,8 +321,9 @@ class GameRenderer(
         while (d < -Math.PI) d += (2 * Math.PI).toFloat()
         camHeading += d * (frameDt * 3.5f).coerceAtMost(1f)
         val fx = sin(camHeading); val fz = cos(camHeading)
-        val back = CAM_BACK + abs(car.speed) * 0.25f
-        val height = CAM_HEIGHT + abs(car.speed) * 0.35f
+        val zoom = settings.zoom
+        val back = (CAM_BACK + abs(car.speed) * 0.25f) * zoom
+        val height = (CAM_HEIGHT + abs(car.speed) * 0.35f) * zoom
         camX = car.x - fx * back
         camZ = car.z - fz * back
         camY = height
