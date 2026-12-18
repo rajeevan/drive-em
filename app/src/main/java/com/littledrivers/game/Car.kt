@@ -23,18 +23,64 @@ class Car {
     var hop = 0f          // height of the little cartoon jump after a bump
     private var hopVel = 0f
 
+    /** +1 driving forwards, -1 in reverse. Changes only once the car has braked to a stop. */
+    var gear = 1
+        private set
+    /** True while the car is braking (brake lights on). */
+    var braking = false
+        private set
+    private var stoppedFor = 0f
+    /** Set for one update when the brakes go on hard at speed (for the squeak sound). */
+    var brakeSqueal = false
+        private set
+    /** Set for one update when the gear changes. */
+    var gearChanged = false
+        private set
+
+    val reversing get() = gear < 0
+
     /** Returns the bump strength (0 when nothing was hit) so the game can play a sound. */
     fun update(dt: Float, input: GameInput, world: World): Float {
         val throttle = input.throttle
         val steer = input.steer
+        brakeSqueal = false
+        gearChanged = false
 
-        // --- speed
-        when {
-            throttle > 0f -> speed += (if (speed < 0f) BRAKE else ACCEL) * throttle * dt
-            throttle < 0f -> speed += (if (speed > 0f) -BRAKE else -ACCEL * 0.7f) * -throttle * dt
-            else -> { // roll to a stop
-                val f = ROLL * dt
+        // --- speed: you must brake to a stop before changing between forwards and reverse
+        val want = if (abs(throttle) < 0.1f) 0 else sign(throttle).toInt()
+        val wasBraking = braking
+        braking = false
+        if (want == 0) {
+            stoppedFor = 0f
+            val f = ROLL * dt
+            speed = if (abs(speed) <= f) 0f else speed - f * sign(speed)
+        } else if (want == gear) {
+            stoppedFor = 0f
+            val top = (if (gear > 0) MAX_SPEED else MAX_REVERSE) * abs(throttle).coerceIn(0.35f, 1f)
+            val v = speed * gear // speed in the gear's direction
+            when {
+                v < top -> speed += gear * ACCEL * dt * (if (gear < 0) 0.7f else 1f)
+                v > top + 0.5f -> speed -= gear * ROLL * dt
+            }
+            if ((speed * gear) > top && (speed * gear) - top < 0.5f) speed = top * gear
+        } else {
+            // asked for the other direction: brake first, wait a moment, then change gear
+            if (abs(speed) > 0.05f) {
+                braking = true
+                if (!wasBraking && abs(speed) > 5f) brakeSqueal = true
+                val f = BRAKE * dt
                 speed = if (abs(speed) <= f) 0f else speed - f * sign(speed)
+                stoppedFor = 0f
+            } else {
+                speed = 0f
+                braking = true
+                stoppedFor += dt
+                if (stoppedFor > GEAR_PAUSE) {
+                    gear = want
+                    gearChanged = true
+                    stoppedFor = 0f
+                    braking = false
+                }
             }
         }
         speed = speed.coerceIn(-MAX_REVERSE, MAX_SPEED)
@@ -101,64 +147,19 @@ class Car {
         const val ACCEL = 9f
         const val BRAKE = 22f
         const val ROLL = 5f
+        const val GEAR_PAUSE = 0.35f
         const val TURN_RATE = 1.9f
         const val RADIUS = 1.7f
-        const val WHEEL_R = 0.55f
+        const val WHEEL_R = CarModel.WHEEL_R
 
-        /** Cartoon car body (no wheels), local space: +Z forward, ground at y = 0. */
-        fun buildBody(paint: Rgb): FloatArray {
-            val m = MeshBuilder()
-            val dark = Rgb.hex(0x222831)
-            val glass = Rgb.hex(0xBDE0FE)
-            // chassis
-            m.box(-1.05f, 0.35f, -2.0f, 1.05f, 1.15f, 2.0f, paint)
-            // rounded-ish bonnet and boot
-            m.box(-0.95f, 1.15f, 0.9f, 0.95f, 1.25f, 1.9f, paint.shade(1.05f))
-            // cabin
-            m.box(-0.9f, 1.15f, -1.4f, 0.9f, 2.05f, 0.7f, paint.shade(1.1f))
-            // windows (slightly proud of the cabin)
-            m.box(-0.8f, 1.3f, 0.7f, 0.8f, 1.9f, 0.76f, glass)     // windscreen
-            m.box(-0.8f, 1.3f, -1.46f, 0.8f, 1.9f, -1.4f, glass)   // rear
-            m.box(0.9f, 1.3f, -1.25f, 0.96f, 1.9f, 0.55f, glass)
-            m.box(-0.96f, 1.3f, -1.25f, -0.9f, 1.9f, 0.55f, glass)
-            // roof light (little yellow taxi-style bump for fun)
-            m.box(-0.3f, 2.05f, -0.5f, 0.3f, 2.3f, -0.1f, Rgb.hex(0xFFD60A))
-            // bumpers
-            m.box(-1.1f, 0.3f, 1.95f, 1.1f, 0.65f, 2.2f, dark)
-            m.box(-1.1f, 0.3f, -2.2f, 1.1f, 0.65f, -1.95f, dark)
-            // headlights + tail lights
-            m.box(-0.85f, 0.75f, 2.0f, -0.45f, 1.0f, 2.06f, Rgb.hex(0xFFF9C4))
-            m.box(0.45f, 0.75f, 2.0f, 0.85f, 1.0f, 2.06f, Rgb.hex(0xFFF9C4))
-            m.box(-0.85f, 0.75f, -2.06f, -0.5f, 1.0f, -2.0f, Rgb.hex(0xFF4D4D))
-            m.box(0.5f, 0.75f, -2.06f, 0.85f, 1.0f, -2.0f, Rgb.hex(0xFF4D4D))
-            // smiley eyes on the windscreen? keep simple: a little grille smile
-            m.box(-0.4f, 0.55f, 2.0f, 0.4f, 0.62f, 2.04f, dark)
-            return m.toArray()
-        }
-
-        fun buildWheel(): FloatArray {
-            val m = MeshBuilder()
-            m.wheelAlongX(WHEEL_R, 0.45f, 12, Rgb.hex(0x2B2D42), Rgb.hex(0xEDF2F4))
-            return m.toArray()
-        }
-
-        fun buildShadow(): FloatArray {
-            val m = MeshBuilder()
-            val c = Rgb.hex(0x3D4A44)
-            val seg = 16
-            for (i in 0 until seg) {
-                val a0 = i * 2 * Math.PI / seg; val a1 = (i + 1) * 2 * Math.PI / seg
-                m.tri(0f, 0.12f, 0f,
-                    1.4f * cos(a0).toFloat(), 0.12f, 2.4f * sin(a0).toFloat(),
-                    1.4f * cos(a1).toFloat(), 0.12f, 2.4f * sin(a1).toFloat(), c, 0f, -1f, 0f)
-            }
-            return m.toArray()
-        }
+        fun buildBody(paint: Rgb) = CarModel.buildBody(paint)
+        fun buildWheel() = CarModel.buildWheel()
+        fun buildShadow() = CarModel.buildShadow()
 
         /** Wheel positions (x, y, z) in car space; first two are the front wheels. */
         val WHEELS = arrayOf(
-            floatArrayOf(-1.05f, WHEEL_R, 1.3f), floatArrayOf(1.05f, WHEEL_R, 1.3f),
-            floatArrayOf(-1.05f, WHEEL_R, -1.3f), floatArrayOf(1.05f, WHEEL_R, -1.3f),
+            floatArrayOf(-CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_FRONT), floatArrayOf(CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_FRONT),
+            floatArrayOf(-CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_REAR), floatArrayOf(CarModel.WHEEL_X, WHEEL_R, CarModel.WHEEL_Z_REAR),
         )
     }
 }

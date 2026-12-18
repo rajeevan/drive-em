@@ -47,6 +47,8 @@ class Shader {
     private val uTint: Int
     private val uEmissive: Int
     private val uMul: Int
+    private val uShine: Int
+    private val uAlpha: Int
 
     init {
         val vs = compile(GLES30.GL_VERTEX_SHADER, VERT)
@@ -68,6 +70,8 @@ class Shader {
         uTint = GLES30.glGetUniformLocation(program, "uTint")
         uEmissive = GLES30.glGetUniformLocation(program, "uEmissive")
         uMul = GLES30.glGetUniformLocation(program, "uMul")
+        uShine = GLES30.glGetUniformLocation(program, "uShine")
+        uAlpha = GLES30.glGetUniformLocation(program, "uAlpha")
     }
 
     fun use(camX: Float, camY: Float, camZ: Float, fog: Rgb) {
@@ -76,7 +80,9 @@ class Shader {
         GLES30.glUniform3f(uFog, fog.r, fog.g, fog.b)
     }
 
-    fun setTransform(mvp: FloatArray, model: FloatArray, tint: Float = 0f, emissive: Float = 0f, mul: Rgb = WHITE) {
+    fun setTransform(mvp: FloatArray, model: FloatArray, tint: Float = 0f, emissive: Float = 0f, mul: Rgb = WHITE, shine: Float = 0f, alpha: Float = 1f) {
+        GLES30.glUniform1f(uAlpha, alpha)
+        GLES30.glUniform1f(uShine, shine)
         GLES30.glUniform3f(uMul, mul.r, mul.g, mul.b)
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glUniformMatrix4fv(uModel, 1, false, model, 0)
@@ -128,6 +134,8 @@ uniform vec3 uFog;
 uniform float uTint;
 uniform float uEmissive;
 uniform vec3 uMul;
+uniform float uShine;
+uniform float uAlpha;
 out vec4 fragColor;
 void main() {
     vec3 n = normalize(vNormal);
@@ -135,10 +143,17 @@ void main() {
     float light = 0.55 + 0.5 * max(dot(n, sun), 0.0);
     light = mix(light, 1.0, uEmissive);
     vec3 c = vColor * uMul * light;
+    if (uShine > 0.0) {
+        // glossy paint: a sun highlight plus a soft sky reflection on upward faces
+        vec3 v = normalize(uCam - vWorld);
+        float spec = pow(max(dot(reflect(-sun, n), v), 0.0), 28.0);
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(n.y, 0.0);
+        c += uShine * (spec * 0.55 + rim * 0.25) * vec3(1.0);
+    }
     c = mix(c, vec3(1.0), uTint);
     // fog per pixel: roads are single long triangles, so per-vertex fog would smear
     float fog = clamp((distance(vWorld, uCam) - 120.0) / 230.0, 0.0, 1.0);
-    fragColor = vec4(mix(c, uFog, fog), 1.0);
+    fragColor = vec4(mix(c, uFog, fog), uAlpha);
 }
 """
     }

@@ -28,6 +28,9 @@ class GameRenderer(
     private lateinit var shadowMesh: GlMesh
     private lateinit var starMesh: GlMesh
     private lateinit var cubeMesh: GlMesh
+    private lateinit var brakeMesh: GlMesh
+    private lateinit var reverseMesh: GlMesh
+    private lateinit var glowMesh: GlMesh
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -46,6 +49,8 @@ class GameRenderer(
     private var lastStarTime = -10f
     private var respawnAt = -1f
     private var engineTimer = 0f
+    private var reverseBeepTimer = 0f
+    private var rpm = 0f
 
     // confetti / sparkle particles
     private val maxParticles = 160
@@ -67,6 +72,9 @@ class GameRenderer(
         wheelMesh = GlMesh(Car.buildWheel())
         shadowMesh = GlMesh(Car.buildShadow())
         starMesh = GlMesh(buildStar())
+        brakeMesh = GlMesh(CarModel.buildBrakeLamps())
+        reverseMesh = GlMesh(CarModel.buildReverseLamps())
+        glowMesh = GlMesh(CarModel.buildGlow())
         cubeMesh = GlMesh(MeshBuilder().apply { boxC(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, Rgb(1f, 1f, 1f), true) }.toArray())
         camHeading = car.heading
         publishStars()
@@ -133,6 +141,21 @@ class GameRenderer(
             publishStars()
         }
 
+        // light pools on the ground behind the car
+        if (car.braking || car.reversing) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, car.x, 0f, car.z)
+            Matrix.rotateM(model, 0, Math.toDegrees(car.heading.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 0f, 0f, -3.1f)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            if (car.braking) drawMesh(glowMesh, emissive = 1f, mul = Rgb(1f, 0.15f, 0.1f), alpha = 0.45f)
+            if (car.reversing) drawMesh(glowMesh, emissive = 1f, mul = Rgb(1f, 1f, 0.9f), alpha = 0.35f)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+
         // particles
         for (i in 0 until maxParticles) {
             if (life[i] <= 0f) continue
@@ -142,11 +165,30 @@ class GameRenderer(
             if (py[i] < 0.1f) { py[i] = 0.1f; vy[i] = -vy[i] * 0.4f; vx[i] *= 0.7f; vz[i] *= 0.7f }
         }
 
-        // engine sound (rate changes are cheap but no need every frame)
+        // brakes, gears and reversing beeps
+        if (car.brakeSqueal) sounds.brakeSqueal()
+        if (car.gearChanged && car.reversing) reverseBeepTimer = 0f
+        if (car.reversing && (car.speed < -0.1f || input.throttle < -0.1f)) {
+            reverseBeepTimer -= dt
+            if (reverseBeepTimer <= 0f) { sounds.reverseBeep(); reverseBeepTimer = 0.75f }
+        }
+
+        // engine: rpm climbs through three gears going forwards, one gear backwards
+        val v = abs(car.speed)
+        val target = if (car.reversing) {
+            v / Car.MAX_REVERSE * 0.75f
+        } else {
+            val f = v / Car.MAX_SPEED
+            val g = minOf((f * 3f).toInt(), 2)
+            val inGear = (f * 3f - g).coerceIn(0f, 1f)
+            (if (g == 0) inGear else 0.3f + inGear * 0.7f) * (0.85f + 0.05f * g)
+        }
+        val load = if (abs(input.throttle) > 0.1f && !car.braking) 1f else 0f
+        rpm += (target + load * 0.08f - rpm) * (dt * 6f).coerceAtMost(1f)
         engineTimer -= dt
         if (engineTimer <= 0f) {
-            engineTimer = 0.08f
-            sounds.engine(abs(car.speed) / Car.MAX_SPEED)
+            engineTimer = 0.05f
+            sounds.engine(rpm, load)
         }
 
         state.carX = car.x; state.carZ = car.z; state.heading = car.heading
@@ -212,13 +254,30 @@ class GameRenderer(
         // gentle body roll in turns makes it feel bouncy
         Matrix.rotateM(model, 0, input.steer * (abs(car.speed) / Car.MAX_SPEED) * 4f, 0f, 0f, 1f)
         System.arraycopy(model, 0, tmp, 0, 16)
-        drawMesh(carMesh)
+        drawMesh(carMesh, shine = 1f)
+        if (car.braking) drawMesh(brakeMesh, emissive = 1f, tint = 0.15f)
+        if (car.reversing) drawMesh(reverseMesh, emissive = 1f)
         for ((i, p) in Car.WHEELS.withIndex()) {
             System.arraycopy(tmp, 0, model, 0, 16)
             Matrix.translateM(model, 0, p[0], p[1], p[2])
             if (i < 2) Matrix.rotateM(model, 0, Math.toDegrees(car.steerAngle.toDouble()).toFloat(), 0f, 1f, 0f)
             Matrix.rotateM(model, 0, Math.toDegrees(car.wheelSpin.toDouble()).toFloat(), 1f, 0f, 0f)
-            drawMesh(wheelMesh)
+            drawMesh(wheelMesh, shine = 0.3f)
+        }
+
+        // light pools on the ground behind the car
+        if (car.braking || car.reversing) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, car.x, 0f, car.z)
+            Matrix.rotateM(model, 0, Math.toDegrees(car.heading.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 0f, 0f, -3.1f)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            if (car.braking) drawMesh(glowMesh, emissive = 1f, mul = Rgb(1f, 0.15f, 0.1f), alpha = 0.45f)
+            if (car.reversing) drawMesh(glowMesh, emissive = 1f, mul = Rgb(1f, 1f, 0.9f), alpha = 0.35f)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
         }
 
         // particles
@@ -233,9 +292,9 @@ class GameRenderer(
         }
     }
 
-    private fun drawMesh(mesh: GlMesh, emissive: Float = 0f, tint: Float = 0f, mul: Rgb = Shader.WHITE) {
+    private fun drawMesh(mesh: GlMesh, emissive: Float = 0f, tint: Float = 0f, mul: Rgb = Shader.WHITE, shine: Float = 0f, alpha: Float = 1f) {
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
-        shader.setTransform(mvp, model, tint, emissive, mul)
+        shader.setTransform(mvp, model, tint, emissive, mul, shine, alpha)
         mesh.draw()
     }
 
@@ -279,8 +338,8 @@ class GameRenderer(
 
     companion object {
         /** Camera tuning: height above ground, distance behind the car, and how far ahead it looks. */
-        const val CAM_HEIGHT = 24f
-        const val CAM_BACK = 13f
+        const val CAM_HEIGHT = 18f
+        const val CAM_BACK = 10f
         const val CAM_LOOK_AHEAD = 6f
         const val STAR_PICKUP = 3.8f
     }

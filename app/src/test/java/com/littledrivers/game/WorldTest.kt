@@ -53,6 +53,38 @@ class WorldTest {
         assertTrue(bumps > 0)
     }
 
+    /** Going from forwards to backwards must brake to a full stop, pause, then reverse. */
+    @Test
+    fun brakesBeforeReversing() {
+        val open = World()
+        val car = Car()
+        car.x = 0f; car.z = -40f // straight road ahead, nothing in the way
+        val input = GameInput()
+        input.throttle = 1f
+        repeat(120) { car.update(1f / 60f, input, open) }
+        assertTrue(car.speed > 5f)
+        input.throttle = -1f
+        var sawStop = false
+        var squealed = false
+        var frames = 0
+        while (car.gear > 0 && frames < 600) {
+            car.update(1f / 60f, input, open)
+            if (car.brakeSqueal) squealed = true
+            assertTrue("never moves backwards before the gear changes", car.speed >= 0f)
+            if (car.speed == 0f) sawStop = true
+            assertTrue(car.braking || car.gear < 0)
+            frames++
+        }
+        assertTrue(sawStop); assertTrue(squealed); assertTrue(car.reversing)
+        repeat(60) { car.update(1f / 60f, input, open) }
+        assertTrue(car.speed < -1f)
+        // and back to forwards: brake again first
+        input.throttle = 1f
+        car.update(1f / 60f, input, open)
+        assertTrue(car.braking)
+        assertTrue(car.reversing)
+    }
+
     /** Dumps meshes for the offline preview renderer (only when PREVIEW_DIR is set). */
     @Test
     fun dumpMeshes() {
@@ -63,6 +95,8 @@ class WorldTest {
         dump("world", world.staticMesh.toArray())
         dump("car", Car.buildBody(Rgb.hex(0xE63946)))
         dump("wheel", Car.buildWheel())
+        for ((n, pcm) in listOf("engine" to Synth.engineLoop(), "squeal" to Synth.brakeSqueal(), "reverse" to Synth.reverseBeep()))
+            File(dir, "$n.wav").writeBytes(Synth.wav(pcm))
         File(dir, "stars.txt").writeText(world.stars.joinToString("\n") { "${it.x} ${it.z}" })
     }
 }

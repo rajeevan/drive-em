@@ -23,18 +23,21 @@ class ControlPadView(
     private val state: GameState,
 ) : View(context) {
 
-    private class Button(val id: Int) {
+    private class Button {
         var cx = 0f; var cy = 0f; var r = 0f
         var pressed = false
         fun hit(x: Float, y: Float) = hypot(x - cx, y - cy) < r * 1.25f
     }
 
-    private val left = Button(0)
-    private val right = Button(1)
-    private val go = Button(2)
-    private val back = Button(3)
-    private val horn = Button(4)
-    private val buttons = listOf(left, right, go, back, horn)
+    /** The driving dial: put a finger on it and the car drives the way the finger points. */
+    private var dialX = 0f
+    private var dialY = 0f
+    private var dialR = 0f
+    private var dialPointer = -1
+    private var knobDx = 0f   // finger offset from the dial centre, -1..1 of the radius
+    private var knobDy = 0f
+
+    private val horn = Button()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -49,36 +52,71 @@ class ControlPadView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val u = min(w, h) / 100f
-        val r = 11f * u
-        val y = h - r - 6f * u
-        left.apply { cx = 8f * u + r; cy = y; this.r = r }
-        right.apply { cx = left.cx + 2.3f * r; cy = y; this.r = r }
-        go.apply { cx = w - 8f * u - r; cy = y - 1.25f * r; this.r = r * 1.1f }
-        back.apply { cx = w - 8f * u - r - 2.3f * r; cy = y + 0.1f * r; this.r = r * 0.85f }
-        horn.apply { cx = w / 2f; cy = h - 9f * u; this.r = 7.5f * u }
+        dialR = 20f * u
+        dialX = 7f * u + dialR
+        dialY = h - 7f * u - dialR
+        horn.apply { r = 9f * u; cx = w - 8f * u - r; cy = h - 9f * u - r }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val wasHorn = horn.pressed
-        buttons.forEach { it.pressed = false }
-        val upIndex = when (e.actionMasked) {
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> e.actionIndex
-            else -> -1
-        }
-        if (e.actionMasked != MotionEvent.ACTION_CANCEL) {
-            for (i in 0 until e.pointerCount) {
-                if (i == upIndex) continue
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = e.actionIndex
                 val x = e.getX(i); val y = e.getY(i)
-                // nearest button wins, so fingers between buttons still do something
-                buttons.filter { it.hit(x, y) }
-                    .minByOrNull { hypot(x - it.cx, y - it.cy) / it.r }
-                    ?.pressed = true
+                if (dialPointer == -1 && hypot(x - dialX, y - dialY) < dialR * 1.5f) {
+                    dialPointer = e.getPointerId(i)
+                    moveKnob(x, y)
+                } else if (horn.hit(x, y)) {
+                    horn.pressed = true
+                }
             }
+            MotionEvent.ACTION_MOVE -> {
+                val i = e.findPointerIndex(dialPointer)
+                if (i >= 0) moveKnob(e.getX(i), e.getY(i))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val id = e.getPointerId(e.actionIndex)
+                if (id == dialPointer) releaseKnob()
+                if (e.actionMasked == MotionEvent.ACTION_UP) { releaseKnob(); horn.pressed = false }
+                else if (id != dialPointer) horn.pressed = false
+            }
+            MotionEvent.ACTION_CANCEL -> { releaseKnob(); horn.pressed = false }
         }
-        input.steer = (if (right.pressed) 1f else 0f) - (if (left.pressed) 1f else 0f)
-        input.throttle = (if (go.pressed) 1f else 0f) - (if (back.pressed) 1f else 0f)
         if (horn.pressed && !wasHorn) onHorn?.invoke()
         return true
+    }
+
+    private fun releaseKnob() {
+        dialPointer = -1
+        knobDx = 0f; knobDy = 0f
+        input.steer = 0f; input.throttle = 0f
+    }
+
+    /**
+     * Turns the finger position on the dial into steering and throttle.
+     * Up = forwards, down = backwards, sideways = turn that way while rolling forwards.
+     * The further from the centre, the faster.
+     */
+    private fun moveKnob(x: Float, y: Float) {
+        var dx = (x - dialX) / dialR
+        var dy = (y - dialY) / dialR
+        val len = hypot(dx, dy)
+        if (len > 1f) { dx /= len; dy /= len }
+        knobDx = dx; knobDy = dy
+        val mag = min(len, 1f)
+        if (mag < DEAD_ZONE) { input.steer = 0f; input.throttle = 0f; return }
+        val power = ((mag - DEAD_ZONE) / (1f - DEAD_ZONE)).coerceIn(0f, 1f)
+        // angle from straight up, clockwise, in degrees (-180..180)
+        val ang = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), -dy.toDouble())).toFloat()
+        val sideways = kotlin.math.sin(Math.toRadians(ang.toDouble())).toFloat()
+        if (kotlin.math.abs(ang) <= 125f) {
+            input.throttle = power.coerceAtLeast(0.35f)
+            input.steer = (sideways * 1.5f).coerceIn(-1f, 1f)
+        } else {
+            input.throttle = -power.coerceAtLeast(0.35f)
+            input.steer = (sideways * 1.5f).coerceIn(-1f, 1f)
+        }
     }
 
     // ------------------------------------------------------------------ drawing
@@ -90,59 +128,75 @@ class ControlPadView(
         postInvalidateOnAnimation()
     }
 
-    private fun circleButton(c: Canvas, b: Button, color: Int) {
-        val lift = if (b.pressed) 0f else b.r * 0.08f
-        fill.color = darken(color, 0.65f); fill.alpha = 200
-        c.drawCircle(b.cx, b.cy + lift, b.r, fill)
-        fill.color = if (b.pressed) darken(color, 0.85f) else color; fill.alpha = 215
-        c.drawCircle(b.cx, b.cy - (if (b.pressed) 0f else lift), b.r, fill)
-        stroke.color = Color.WHITE; stroke.strokeWidth = b.r * 0.07f; stroke.alpha = 230
-        c.drawCircle(b.cx, b.cy - (if (b.pressed) 0f else lift), b.r, stroke)
-    }
-
-    private fun arrow(c: Canvas, cx: Float, cy: Float, s: Float, angleDeg: Float) {
-        // triangle pointing right, rotated
-        c.save()
-        c.rotate(angleDeg, cx, cy)
-        path.reset()
-        path.moveTo(cx + s * 0.55f, cy)
-        path.lineTo(cx - s * 0.35f, cy - s * 0.5f)
-        path.lineTo(cx - s * 0.35f, cy + s * 0.5f)
-        path.close()
-        fill.color = Color.WHITE; fill.alpha = 255
-        c.drawPath(path, fill)
-        c.restore()
+    companion object {
+        private const val DEAD_ZONE = 0.18f
     }
 
     private fun drawPad(c: Canvas) {
-        circleButton(c, left, 0xFF3A86FF.toInt())
-        arrow(c, left.cx, left.cy, left.r, 180f)
-        circleButton(c, right, 0xFF3A86FF.toInt())
-        arrow(c, right.cx, right.cy, right.r, 0f)
+        val r = dialR
+        // base: a big soft ring with a coloured rim
+        fill.color = Color.BLACK; fill.alpha = 60
+        c.drawCircle(dialX, dialY + r * 0.05f, r * 1.05f, fill)
+        fill.color = 0xFF3A86FF.toInt(); fill.alpha = 150
+        c.drawCircle(dialX, dialY, r, fill)
+        fill.color = Color.WHITE; fill.alpha = 60
+        c.drawCircle(dialX, dialY, r * 0.62f, fill)
+        stroke.color = Color.WHITE; stroke.alpha = 230; stroke.strokeWidth = r * 0.05f
+        c.drawCircle(dialX, dialY, r, stroke)
+        // direction marks: green forwards, orange backwards, white sideways
+        markArrow(c, 0f, 0xFF2DC653.toInt())
+        markArrow(c, 180f, 0xFFFF7B00.toInt())
+        markArrow(c, 90f, Color.WHITE)
+        markArrow(c, -90f, Color.WHITE)
+        // knob follows the finger
+        val kx = dialX + knobDx * r * 0.78f
+        val ky = dialY + knobDy * r * 0.78f
+        val active = dialPointer != -1
+        fill.color = Color.BLACK; fill.alpha = 70
+        c.drawCircle(kx, ky + r * 0.06f, r * 0.36f, fill)
+        fill.color = if (input.throttle < 0f) 0xFFFF7B00.toInt() else if (active) 0xFF2DC653.toInt() else 0xFFFFFFFF.toInt()
+        fill.alpha = 255
+        c.drawCircle(kx, ky, r * 0.34f, fill)
+        fill.color = Color.WHITE; fill.alpha = 120
+        c.drawCircle(kx - r * 0.1f, ky - r * 0.1f, r * 0.12f, fill)
+        stroke.color = Color.WHITE; stroke.alpha = 255; stroke.strokeWidth = r * 0.04f
+        c.drawCircle(kx, ky, r * 0.34f, stroke)
 
-        circleButton(c, go, 0xFF2DC653.toInt())
-        arrow(c, go.cx, go.cy - go.r * 0.18f, go.r * 0.75f, -90f)
-        text.textSize = go.r * 0.32f
-        c.drawText("GO", go.cx, go.cy + go.r * 0.6f, text)
-
-        circleButton(c, back, 0xFFFF7B00.toInt())
-        arrow(c, back.cx, back.cy - back.r * 0.12f, back.r * 0.7f, 90f)
-        text.textSize = back.r * 0.3f
-        c.drawText("BACK", back.cx, back.cy - back.r * 0.45f, text)
-
-        circleButton(c, horn, 0xFFFFC300.toInt())
-        // little horn icon: a cone and a bulb
-        val s = horn.r
+        // horn
+        val hl = if (horn.pressed) 0f else horn.r * 0.08f
+        fill.color = 0xFFB38800.toInt(); fill.alpha = 220
+        c.drawCircle(horn.cx, horn.cy + hl, horn.r, fill)
+        fill.color = 0xFFFFC300.toInt(); fill.alpha = 230
+        c.drawCircle(horn.cx, horn.cy - hl, horn.r, fill)
+        stroke.color = Color.WHITE; stroke.strokeWidth = horn.r * 0.07f
+        c.drawCircle(horn.cx, horn.cy - hl, horn.r, stroke)
+        val s = horn.r; val hy = horn.cy - hl
         path.reset()
-        path.moveTo(horn.cx - s * 0.45f, horn.cy - s * 0.15f)
-        path.lineTo(horn.cx + s * 0.4f, horn.cy - s * 0.45f)
-        path.lineTo(horn.cx + s * 0.4f, horn.cy + s * 0.45f)
-        path.lineTo(horn.cx - s * 0.45f, horn.cy + s * 0.15f)
+        path.moveTo(horn.cx - s * 0.45f, hy - s * 0.15f)
+        path.lineTo(horn.cx + s * 0.4f, hy - s * 0.45f)
+        path.lineTo(horn.cx + s * 0.4f, hy + s * 0.45f)
+        path.lineTo(horn.cx - s * 0.45f, hy + s * 0.15f)
         path.close()
         fill.color = Color.WHITE; fill.alpha = 255
         c.drawPath(path, fill)
         fill.color = 0xFFE63946.toInt()
-        c.drawCircle(horn.cx - s * 0.5f, horn.cy, s * 0.25f, fill)
+        c.drawCircle(horn.cx - s * 0.5f, hy, s * 0.25f, fill)
+    }
+
+    /** Small triangle on the dial rim; angle 0 = up, clockwise. */
+    private fun markArrow(c: Canvas, angleDeg: Float, color: Int) {
+        val r = dialR
+        c.save()
+        c.rotate(angleDeg, dialX, dialY)
+        path.reset()
+        val tipY = dialY - r * 0.93f
+        path.moveTo(dialX, tipY)
+        path.lineTo(dialX - r * 0.13f, tipY + r * 0.16f)
+        path.lineTo(dialX + r * 0.13f, tipY + r * 0.16f)
+        path.close()
+        fill.color = color; fill.alpha = 255
+        c.drawPath(path, fill)
+        c.restore()
     }
 
     private fun starPath(cx: Float, cy: Float, r: Float): Path {
@@ -231,7 +285,4 @@ class ControlPadView(
         text.alpha = 255
     }
 
-    private fun darken(color: Int, f: Float) = Color.rgb(
-        (Color.red(color) * f).toInt(), (Color.green(color) * f).toInt(), (Color.blue(color) * f).toInt(),
-    )
 }

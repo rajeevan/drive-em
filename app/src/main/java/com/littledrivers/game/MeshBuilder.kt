@@ -64,6 +64,64 @@ class MeshBuilder {
         put(cx, cy, cz, nx, ny, nz, color)
     }
 
+    /**
+     * Smooth surface from a grid of points (rows x cols, xyz each), e.g. a lofted car body.
+     * Normals are averaged across the grid so curves shade smoothly; each quad takes the
+     * colour colorAt(row, col) so colour edges stay crisp. Normals point away from
+     * inside(row, col): a point inside the solid near that vertex.
+     */
+    fun smoothGrid(
+        pts: Array<Array<FloatArray>>, closedCols: Boolean,
+        inside: (Int, Int) -> FloatArray, colorAt: (Int, Int) -> Rgb,
+    ) {
+        val rows = pts.size; val cols = pts[0].size
+        val nrm = Array(rows) { Array(cols) { FloatArray(3) } }
+        for (i in 0 until rows) for (j in 0 until cols) {
+            val ip = pts[minOf(i + 1, rows - 1)][j]; val im = pts[maxOf(i - 1, 0)][j]
+            val jp = pts[i][if (closedCols) (j + 1) % cols else minOf(j + 1, cols - 1)]
+            val jm = pts[i][if (closedCols) (j - 1 + cols) % cols else maxOf(j - 1, 0)]
+            val ax = ip[0] - im[0]; val ay = ip[1] - im[1]; val az = ip[2] - im[2]
+            val bx = jp[0] - jm[0]; val by = jp[1] - jm[1]; val bz = jp[2] - jm[2]
+            var nx = ay * bz - az * by; var ny = az * bx - ax * bz; var nz = ax * by - ay * bx
+            var len = sqrt(nx * nx + ny * ny + nz * nz)
+            val p = pts[i][j]
+            val r = inside(i, j)
+            if (len < 1e-6f) { // a pole where the surface closes: point away from the inside
+                nx = p[0] - r[0]; ny = p[1] - r[1]; nz = p[2] - r[2]
+                len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+            } else if (nx * (p[0] - r[0]) + ny * (p[1] - r[1]) + nz * (p[2] - r[2]) < 0f) {
+                nx = -nx; ny = -ny; nz = -nz
+            }
+            nrm[i][j][0] = nx / len; nrm[i][j][1] = ny / len; nrm[i][j][2] = nz / len
+        }
+        val jEnd = if (closedCols) cols else cols - 1
+        for (i in 0 until rows - 1) for (j in 0 until jEnd) {
+            val j1 = (j + 1) % cols
+            val c = colorAt(i, j)
+            val a = pts[i][j]; val b = pts[i + 1][j]; val cc = pts[i + 1][j1]; val d = pts[i][j1]
+            val na = nrm[i][j]; val nb = nrm[i + 1][j]; val nc = nrm[i + 1][j1]; val nd = nrm[i][j1]
+            ensure(54)
+            put(a[0], a[1], a[2], na[0], na[1], na[2], c); put(b[0], b[1], b[2], nb[0], nb[1], nb[2], c); put(cc[0], cc[1], cc[2], nc[0], nc[1], nc[2], c)
+            put(a[0], a[1], a[2], na[0], na[1], na[2], c); put(cc[0], cc[1], cc[2], nc[0], nc[1], nc[2], c); put(d[0], d[1], d[2], nd[0], nd[1], nd[2], c)
+        }
+    }
+
+    /** Smooth ellipsoid (used for lights, mirrors, bumpers). */
+    fun smoothBall(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, seg: Int, rings: Int, color: Rgb) {
+        ensure(seg * rings * 54)
+        fun pn(i: Int, j: Int): FloatArray {
+            val th = Math.PI * j / rings; val ph = 2.0 * Math.PI * i / seg
+            val ux = (sin(th) * cos(ph)).toFloat(); val uy = cos(th).toFloat(); val uz = (sin(th) * sin(ph)).toFloat()
+            var nx = ux / rx; var ny = uy / ry; var nz = uz / rz
+            val l = sqrt(nx * nx + ny * ny + nz * nz); nx /= l; ny /= l; nz /= l
+            return floatArrayOf(cx + rx * ux, cy + ry * uy, cz + rz * uz, nx, ny, nz)
+        }
+        for (j in 0 until rings) for (i in 0 until seg) {
+            val a = pn(i, j); val b = pn(i + 1, j); val c = pn(i + 1, j + 1); val d = pn(i, j + 1)
+            for (v in arrayOf(a, b, c, a, c, d)) put(v[0], v[1], v[2], v[3], v[4], v[5], color)
+        }
+    }
+
     /** Flat rectangle on the ground plane at height y, facing up. */
     fun groundRect(x0: Float, z0: Float, x1: Float, z1: Float, y: Float, color: Rgb) {
         ensure(54)

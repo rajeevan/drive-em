@@ -36,6 +36,8 @@ class Sounds(context: Context) {
     private val ding = load("ding", Synth.ding())
     private val jingle = load("jingle", Synth.jingle())
     private val engine = load("engine", Synth.engineLoop())
+    private val squeal = load("squeal", Synth.brakeSqueal())
+    private val reverseBeep = load("reverse", Synth.reverseBeep())
     private var engineStream = 0
     private val horns = intArrayOf(beep, quack, moo, trumpet)
     private var lastHorn = -1
@@ -66,14 +68,20 @@ class Sounds(context: Context) {
 
     fun jingle() { pool.play(jingle, 1f, 1f, 3, 0, 1f) }
 
-    /** speed01: 0 idle .. 1 full speed */
-    fun engine(speed01: Float) {
+    fun brakeSqueal() { pool.play(squeal, 0.55f, 0.55f, 1, 0, 0.95f + rnd.nextFloat() * 0.1f) }
+    fun reverseBeep() { pool.play(reverseBeep, 0.45f, 0.45f, 1, 0, 1f) }
+
+    /**
+     * Engine note. rpm01: 0 = idle .. 1 = red line; load01 makes it a bit louder
+     * when accelerating. SoundPool rate is limited to 0.5..2.
+     */
+    fun engine(rpm01: Float, load01: Float) {
         if (engineStream == 0) {
-            engineStream = pool.play(engine, 0.25f, 0.25f, 0, -1, 0.7f)
+            engineStream = pool.play(engine, 0.3f, 0.3f, 0, -1, 0.75f)
             if (engineStream == 0) return
         }
-        pool.setRate(engineStream, 0.7f + speed01 * 1.1f)
-        val v = 0.18f + speed01 * 0.2f
+        pool.setRate(engineStream, (0.75f + rpm01 * 1.1f).coerceIn(0.5f, 2f))
+        val v = 0.22f + rpm01 * 0.12f + load01 * 0.1f
         pool.setVolume(engineStream, v, v)
     }
 
@@ -224,16 +232,73 @@ object Synth {
         return toPcm(lowPass(out, 0.5f), 0.7f)
     }
 
-    /** One second loop of a soft toy-engine putter. Must loop cleanly: whole cycles only. */
+    /**
+     * One second loop of a four-cylinder car engine at idle: a train of firing
+     * pulses (each a short, damped low "thump" through two body resonances) with
+     * slight per-pulse variation, a little intake noise, and heavy low-pass
+     * filtering. 30 pulses per second; the loop length is a whole number of
+     * pulses so it repeats without a click. Pitch is raised in the game with the
+     * playback rate, which moves the firing rate and the resonances together,
+     * like a real engine revving.
+     */
     fun engineLoop(): ShortArray {
         val out = buf(1f)
-        for (i in out.indices) {
-            val t = i / RATE.toFloat().toDouble()
-            // 50 Hz base + 25 Hz "putt" amplitude wobble: both whole numbers of cycles per second
-            val putt = 0.6f + 0.4f * sine(25.0 * t)
-            out[i] = (saw(50.0 * t) * 0.6f + square(100.0 * t) * 0.15f) * putt
+        val n = out.size
+        val pulses = 30
+        val per = n / pulses
+        val rnd = Random(3)
+        val amp = FloatArray(pulses) { 0.8f + rnd.nextFloat() * 0.4f }
+        for (k in 0 until pulses) {
+            val start = k * per
+            for (i in 0 until per * 2) { // pulses overlap their neighbour a little
+                val idx = (start + i) % n
+                val t = i / RATE.toFloat()
+                val e = exp(-t * 55f)
+                val v = (sin(2 * PI * 95.0 * t).toFloat() * 0.7f +
+                        sin(2 * PI * 190.0 * t).toFloat() * 0.35f +
+                        sin(2 * PI * 47.0 * t).toFloat() * 0.6f) * e * amp[k]
+                out[idx] += v
+            }
         }
-        return toPcm(lowPass(out, 0.12f), 0.6f)
+        // intake / exhaust hiss: low-passed noise, then made loop-safe by cross-fading the ends
+        val noise = FloatArray(n) { rnd.nextFloat() * 2f - 1f }
+        lowPass(noise, 0.05f)
+        for (i in 0 until n) out[i] += noise[i] * 0.6f
+        val fade = 400
+        for (i in 0 until fade) {
+            val w = i / fade.toFloat()
+            out[i] = out[i] * w + out[n - fade + i] * (1f - w)
+        }
+        val trimmed = out.copyOf(n - fade)
+        val mean = trimmed.average().toFloat()
+        for (i in trimmed.indices) trimmed[i] -= mean // no DC offset
+        return toPcm(lowPass(trimmed, 0.18f), 0.75f)
+    }
+
+    /** Short rubbery tyre squeak. */
+    fun brakeSqueal(): ShortArray {
+        val len = 0.45f
+        val out = buf(len)
+        var p = 0.0
+        val rnd = Random(5)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            val f = 1500.0 - 300.0 * (t / len) + 40.0 * sin(2 * PI * 23 * t)
+            p += f / RATE
+            out[i] = (sine(p) * 0.7f + (rnd.nextFloat() - 0.5f) * 0.25f) * env(t, len, 0.02f, 0.15f)
+        }
+        return toPcm(lowPass(out, 0.5f), 0.6f)
+    }
+
+    /** Truck-style reversing beep. */
+    fun reverseBeep(): ShortArray {
+        val len = 0.28f
+        val out = buf(len)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            out[i] = (sine(1050.0 * t) * 0.8f + square(1050.0 * t) * 0.2f) * env(t, len, 0.01f, 0.03f)
+        }
+        return toPcm(lowPass(out, 0.6f), 0.6f)
     }
 
     fun wav(pcm: ShortArray): ByteArray {
