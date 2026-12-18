@@ -1,6 +1,9 @@
 # Little Drivers
 
-An open-world driving game for young kids, native Android (Kotlin + OpenGL ES 3.0, no engine).
+An open-world driving game for young kids.
+
+**Current version (0.4+): the Godot project in [`godot/`](godot/README.md).** The Kotlin + OpenGL
+version below (0.1 to 0.3) is kept for reference.
 
 Drive a cartoon car around a bright toy town, collect stars, honk funny horns.
 Nothing to fail: bumping into things just bounces you back with a "boing".

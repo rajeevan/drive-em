@@ -1,0 +1,52 @@
+class_name GameSettings
+extends RefCounted
+## Everything the settings menu changes, saved between plays.
+
+const PATH := "user://settings.cfg"
+
+var dial_on_right := false
+var engine_volume := 0.8
+var effects_volume := 0.9
+var music_volume := 0.5
+var zoom := 1.0
+var engine_sound := "auto"
+var car_id := "sedan"
+var colour := 0
+var police_mode := false
+var total_stars := 0
+var unlock_all := false
+var music_on := true
+
+func load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(PATH) != OK:
+		return
+	dial_on_right = cf.get_value("s", "dial_on_right", dial_on_right)
+	engine_volume = cf.get_value("s", "engine_volume", engine_volume)
+	effects_volume = cf.get_value("s", "effects_volume", effects_volume)
+	music_volume = cf.get_value("s", "music_volume", music_volume)
+	zoom = cf.get_value("s", "zoom", zoom)
+	engine_sound = cf.get_value("s", "engine_sound", engine_sound)
+	car_id = cf.get_value("s", "car_id", car_id)
+	colour = cf.get_value("s", "colour", colour)
+	police_mode = cf.get_value("s", "police_mode", police_mode)
+	total_stars = cf.get_value("s", "total_stars", total_stars)
+	unlock_all = cf.get_value("s", "unlock_all", unlock_all)
+	music_on = cf.get_value("s", "music_on", music_on)
+
+func save() -> void:
+	var cf := ConfigFile.new()
+	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on"]:
+		cf.set_value("s", k, get(k))
+	cf.save(PATH)
+
+func is_unlocked(car: Dictionary) -> bool:
+	return unlock_all or total_stars >= int(car.stars)
+
+func engine_for_car() -> String:
+	if engine_sound != "auto":
+		return engine_sound
+	if police_mode:
+		return "car"
+	return GameData.car_by_id(car_id).engine

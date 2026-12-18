@@ -1,0 +1,728 @@
+class_name World
+extends Node3D
+## The open world: a toy town in the middle and four themed lands around it
+## (Candy Land, Safari Park, Happy Farm, Sunny Beach) on a grid of roads,
+## ringed by trees, ponds and hills. Static models are batched into
+## MultiMeshes per map chunk so the tablet only draws what is near.
+
+const HALF := 300.0
+const ROAD_W := 10.0
+const CELL := 16.0
+const CHUNK := 80.0
+const ROADS := [-240.0, -160.0, -80.0, 0.0, 80.0, 160.0, 240.0]
+const RAMP_LEN := 9.0
+const RAMP_H := 1.3
+const K := "res://assets/kenney/"
+## Kenney buildings have their front door on +Z.
+const FRONT := 1.0
+## Flat or tiny things that don't need to cast shadows.
+const NO_SHADOW := ["city-roads/road", "nature/flower", "platformer/flowers", "nature/mushroom", "nature/plant", "nature/rock_small"]
+
+var rng := RandomNumberGenerator.new()
+var colliders: Array = []
+var grid := {}
+var ramps: Array = []        # {x, z, dx, dz}
+var boosters: Array = []     # {x, z, dx, dz}
+var puddles: Array = []      # {x, z, colour}
+var animal_paths: Array = [] # {a: Vector2, b: Vector2, kind}
+var heart_spots: Array = []
+var balloon_spots: Array = []
+var wanderers: Array = []    # {model, home: Rect2, scale}
+var car_wash := {}
+var water_areas: Array = []  # Rect2 or {c, r}
+
+var _batches := {}           # "path|chunk" -> {path, xforms: []}
+var _parts_cache := {}
+var _scene_cache := {}
+
+func generate(seed_value := 7) -> void:
+	rng.seed = seed_value
+	_build_ground()
+	_build_roads()
+	_build_blocks()
+	_build_outer_ring()
+	_build_road_features()
+	_build_pickup_spots()
+	for c in colliders:
+		_add_to_grid(c)
+	_flush_batches()
+
+# ------------------------------------------------------------------ helpers
+
+func range_f(a: float, b: float) -> float:
+	return rng.randf_range(a, b)
+
+func pick(arr: Array):
+	return arr[rng.randi() % arr.size()]
+
+func scene(path: String) -> PackedScene:
+	if not _scene_cache.has(path):
+		_scene_cache[path] = load(K + path + ".glb")
+	return _scene_cache[path]
+
+## Mesh parts of a model with their transforms relative to the model root.
+func parts(path: String) -> Array:
+	if _parts_cache.has(path):
+		return _parts_cache[path]
+	var root: Node3D = scene(path).instantiate()
+	var out := []
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var t := Transform3D.IDENTITY
+		var p: Node = mi
+		while p != root:
+			t = (p as Node3D).transform * t
+			p = p.get_parent()
+		out.append([_recolour((mi as MeshInstance3D).mesh), t])
+	root.free()
+	_parts_cache[path] = out
+	return out
+
+## The Kenney nature kit comes out very cyan here: give leaves, grass and bark warmer colours.
+const RECOLOUR := {"leafsGreen": Color("4fbf4a"), "grass": Color("62c95a"), "woodBark": Color("9a6440"),
+	"dirt": Color("c79f78"), "colorRed": Color("ff4a5a"), "leafsDark": Color("2f9e4a")}
+static var _mat_cache := {}
+
+static func _recolour(mesh: Mesh) -> Mesh:
+	var need := false
+	for s in mesh.get_surface_count():
+		var m := mesh.surface_get_material(s)
+		if m != null and RECOLOUR.has(m.resource_name):
+			need = true
+	if not need:
+		return mesh
+	var copy: Mesh = mesh.duplicate()
+	for s in copy.get_surface_count():
+		var m := copy.surface_get_material(s)
+		if m != null and RECOLOUR.has(m.resource_name):
+			if not _mat_cache.has(m.resource_name):
+				var nm: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
+				nm.albedo_color = RECOLOUR[m.resource_name]
+				nm.roughness = 0.85
+				_mat_cache[m.resource_name] = nm
+			copy.surface_set_material(s, _mat_cache[m.resource_name])
+	return copy
+
+## Places a static model (batched). Returns its transform.
+func put(path: String, x: float, z: float, rot := 0.0, s := 1.0, y := 0.0, flat := false) -> Transform3D:
+	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3(s, 1.0 if flat else s, s)), Vector3(x, y, z))
+	var key := "%s|%d|%d" % [path, floori((x + HALF + 40.0) / CHUNK), floori((z + HALF + 40.0) / CHUNK)]
+	if not _batches.has(key):
+		_batches[key] = {"path": path, "xforms": []}
+	_batches[key].xforms.append(t)
+	return t
+
+func _flush_batches() -> void:
+	for key in _batches:
+		var b: Dictionary = _batches[key]
+		for part in parts(b.path):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = b.xforms.size()
+			for i in b.xforms.size():
+				mm.set_instance_transform(i, b.xforms[i] * part[1])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.visibility_range_end = 320.0
+			for flat in NO_SHADOW:
+				if b.path.begins_with(flat):
+					mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+	_batches.clear()
+
+func add_collider(c: Collider) -> Collider:
+	colliders.append(c)
+	return c
+
+func circle(x: float, z: float, r: float, tag := "") -> Collider:
+	return add_collider(Collider.circle(x, z, r, tag))
+
+func box(x0: float, z0: float, x1: float, z1: float, tag := "") -> Collider:
+	return add_collider(Collider.box(x0, z0, x1, z1, tag))
+
+func on_road(x: float, z: float, margin := 0.0) -> bool:
+	var h := ROAD_W * 0.5 + margin
+	var lo: float = ROADS[0] - h
+	var hi: float = ROADS[-1] + h
+	for r in ROADS:
+		if absf(x - r) < h and z > lo and z < hi:
+			return true
+		if absf(z - r) < h and x > lo and x < hi:
+			return true
+	return false
+
+func _blocked_raw(x: float, z: float, r: float) -> bool:
+	for c in colliders:
+		if c.penetration(x, z, r) != Vector2.ZERO:
+			return true
+	return false
+
+# ------------------------------------------------------------------ ground
+
+func _build_ground() -> void:
+	var g := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(HALF * 2.0 + 260.0, HALF * 2.0 + 260.0)
+	pm.subdivide_width = 8
+	pm.subdivide_depth = 8
+	g.mesh = pm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/ground.gdshader")
+	g.material_override = mat
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(g)
+
+	# rolling hills beyond the fence (visual only; the edge itself is a soft wall)
+	var hill_cols := [Color("57cc99"), Color("38a3a5"), Color("80ed99"), Color("6ab04c")]
+	var n := 44
+	for i in n:
+		var a := i * TAU / n + range_f(-0.05, 0.05)
+		var rr := HALF * 1.45 + range_f(0.0, 40.0)
+		var hill := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radial_segments = 16
+		sm.rings = 8
+		var r := range_f(45.0, 75.0)
+		sm.radius = r
+		sm.height = r * 2.0
+		hill.mesh = sm
+		hill.scale = Vector3(1.0, range_f(0.35, 0.7), 1.0)
+		hill.position = Vector3(cos(a) * rr, 0.0, sin(a) * rr)
+		var hm := StandardMaterial3D.new()
+		hm.albedo_color = pick(hill_cols)
+		hm.roughness = 0.9
+		hill.material_override = hm
+		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(hill)
+
+	# low striped fence around the edge
+	var e := HALF
+	var red := _flat_mat(Color("e63946"))
+	var white := _flat_mat(Color("ffffff"))
+	var t := -e
+	var k := 0
+	while t < e:
+		for side in 4:
+			var bm := BoxMesh.new()
+			var mi := MeshInstance3D.new()
+			mi.mesh = bm
+			mi.material_override = red if k % 2 == 0 else white
+			match side:
+				0: bm.size = Vector3(4.0, 1.0, 0.5); mi.position = Vector3(t + 2.0, 0.5, -e - 0.25)
+				1: bm.size = Vector3(4.0, 1.0, 0.5); mi.position = Vector3(t + 2.0, 0.5, e + 0.25)
+				2: bm.size = Vector3(0.5, 1.0, 4.0); mi.position = Vector3(-e - 0.25, 0.5, t + 2.0)
+				3: bm.size = Vector3(0.5, 1.0, 4.0); mi.position = Vector3(e + 0.25, 0.5, t + 2.0)
+			add_child(mi)
+		t += 4.0
+		k += 1
+
+func _flat_mat(c: Color, rough := 0.7) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	return m
+
+# ------------------------------------------------------------------ roads
+
+func _build_roads() -> void:
+	var lo: float = ROADS[0]
+	var hi: float = ROADS[-1]
+	var s := ROAD_W
+	for ri in ROADS.size():
+		var r: float = ROADS[ri]
+		var t := lo
+		while t <= hi + 0.1:
+			var is_cross := false
+			for q in ROADS:
+				if absf(q - t) < 0.1:
+					is_cross = true
+			if not is_cross:
+				put("city-roads/road-straight", t, r, 0.0, s, 0.01, true)        # east-west
+				put("city-roads/road-straight", r, t, PI * 0.5, s, 0.01, true)   # north-south
+			t += s
+	for ix in ROADS.size():
+		for iz in ROADS.size():
+			var x: float = ROADS[ix]
+			var z: float = ROADS[iz]
+			var ex := ix == 0 or ix == ROADS.size() - 1
+			var ez := iz == 0 or iz == ROADS.size() - 1
+			if ex and ez:
+				var rot := 0.0
+				if x < 0 and z < 0: rot = PI * 0.5
+				elif x < 0 and z > 0: rot = PI
+				elif x > 0 and z > 0: rot = -PI * 0.5
+				put("city-roads/road-bend", x, z, rot, s, 0.012, true)
+			elif ez:
+				put("city-roads/road-intersection", x, z, 0.0 if z < 0 else PI, s, 0.012, true)
+			elif ex:
+				put("city-roads/road-intersection", x, z, PI * 0.5 if x < 0 else -PI * 0.5, s, 0.012, true)
+			else:
+				put("city-roads/road-crossroad", x, z, 0.0, s, 0.012, true)
+	# street lights along the town roads
+	for r in [-80.0, 0.0, 80.0]:
+		var t := -75.0
+		while t < 80.0:
+			if absf(t) > 8.0 and absf(absf(t) - 80.0) > 8.0:
+				_street_light(t, r - ROAD_W * 0.5 - 1.2, 0.0)
+				_street_light(r + ROAD_W * 0.5 + 1.2, t, PI * 0.5)
+			t += 25.0
+
+func _street_light(x: float, z: float, rot: float) -> void:
+	put("city-roads/light-square", x, z, rot, 9.0)
+	circle(x, z, 0.5, "pole")
+
+# ------------------------------------------------------------------ blocks
+
+func _build_blocks() -> void:
+	for ix in ROADS.size() - 1:
+		for iz in ROADS.size() - 1:
+			var x0: float = ROADS[ix] + ROAD_W * 0.5 + 3.0
+			var x1: float = ROADS[ix + 1] - ROAD_W * 0.5 - 3.0
+			var z0: float = ROADS[iz] + ROAD_W * 0.5 + 3.0
+			var z1: float = ROADS[iz + 1] - ROAD_W * 0.5 - 3.0
+			var rect := Rect2(x0, z0, x1 - x0, z1 - z0)
+			var zone := GameData.zone_at(rect.get_center().x, rect.get_center().y)
+			var r := rng.randf()
+			match zone:
+				GameData.Zone.TOWN:
+					if ix == 3 and iz == 3:
+						_town_park(rect)
+					else:
+						_town_block(rect)
+				GameData.Zone.CANDY:
+					if r < 0.4: _candy_park(rect)
+					else: _house_block(rect, true)
+				GameData.Zone.SAFARI:
+					_safari_block(rect)
+				GameData.Zone.FARM:
+					if r < 0.65: _farm_block(rect)
+					else: _house_block(rect, false)
+				GameData.Zone.BEACH:
+					if ix == 4 and iz == 1: _lagoon(rect)
+					elif r < 0.55: _beach_block(rect)
+					else: _house_block(rect, false)
+
+## Buildings along each side of a block, facing the road.
+func _ring_of(rect: Rect2, models: Array, scale_range: Vector2, spacing: float, inset: float, depth: float) -> void:
+	var sides := [
+		[Vector2(rect.position.x, rect.position.y + inset), Vector2(1, 0), Vector2(0, -1)],      # south side faces -Z
+		[Vector2(rect.position.x, rect.end.y - inset), Vector2(1, 0), Vector2(0, 1)],            # north side faces +Z
+		[Vector2(rect.position.x + inset, rect.position.y), Vector2(0, 1), Vector2(-1, 0)],      # west faces -X
+		[Vector2(rect.end.x - inset, rect.position.y), Vector2(0, 1), Vector2(1, 0)],            # east faces +X
+	]
+	for sd in sides:
+		var start: Vector2 = sd[0]
+		var along: Vector2 = sd[1]
+		var facing: Vector2 = sd[2]
+		var length := rect.size.x if along.x != 0 else rect.size.y
+		var t := spacing * 0.5 + depth * 0.6
+		while t < length - depth * 0.6:
+			var p := start + along * t
+			var m: String = pick(models)
+			var s := range_f(scale_range.x, scale_range.y)
+			var rot := atan2(facing.x * FRONT, facing.y * FRONT)
+			put(m, p.x, p.y, rot, s)
+			var half := depth * 0.5
+			box(p.x - half, p.y - half, p.x + half, p.y + half, "house")
+			t += spacing
+
+func _town_block(rect: Rect2) -> void:
+	var shops := ["city-commercial/building-a", "city-commercial/building-b", "city-commercial/building-c",
+		"city-commercial/building-d", "city-commercial/building-e", "city-commercial/building-h"]
+	_ring_of(rect, shops, Vector2(9.0, 10.0), 15.0, 7.0, 10.0)
+	# a little square in the middle with trees and a fountain
+	var c := rect.get_center()
+	put("fantasy-town/fountain-round", c.x, c.y, 0.0, 5.0)
+	circle(c.x, c.y, 5.0, "fountain")
+	for k in 6:
+		var a := k * TAU / 6.0
+		_tree(c.x + cos(a) * 13.0, c.y + sin(a) * 13.0, ["city-suburban/tree-large"], 10.0)
+
+func _town_park(rect: Rect2) -> void:
+	var c := rect.get_center()
+	put("fantasy-town/fountain-round", c.x, c.y, 0.0, 7.0)
+	circle(c.x, c.y, 7.0, "fountain")
+	for i in 26:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if Vector2(x, z).distance_to(c) < 12.0 or _blocked_raw(x, z, 3.0):
+			continue
+		_tree(x, z, ["nature/tree_oak", "nature/tree_default", "nature/tree_fat", "fantasy-town/tree-high-round"])
+	for i in 30:
+		put(pick(["nature/flower_redA", "nature/flower_yellowA", "nature/flower_purpleA"]),
+			range_f(rect.position.x, rect.end.x), range_f(rect.position.y, rect.end.y), range_f(0, TAU), 6.0)
+
+func _house_block(rect: Rect2, pastel: bool) -> void:
+	var houses := ["city-suburban/building-type-a", "city-suburban/building-type-c", "city-suburban/building-type-e",
+		"city-suburban/building-type-h", "city-suburban/building-type-i", "city-suburban/building-type-k",
+		"city-suburban/building-type-l", "city-suburban/building-type-o", "city-suburban/building-type-p"]
+	_ring_of(rect, houses, Vector2(8.0, 9.0), 17.0, 8.0, 11.0)
+	var c := rect.get_center()
+	for i in 10:
+		var x := c.x + range_f(-18, 18)
+		var z := c.y + range_f(-18, 18)
+		if _blocked_raw(x, z, 3.0):
+			continue
+		if pastel:
+			_candy_thing(x, z)
+		else:
+			_tree(x, z, ["city-suburban/tree-large", "nature/tree_oak", "nature/tree_default"])
+
+func _tree(x: float, z: float, models: Array, s := 0.0) -> void:
+	var m: String = pick(models)
+	var sc := s
+	if sc == 0.0:
+		sc = 5.5 if m.begins_with("nature/") else (3.0 if m.begins_with("fantasy") else 10.0)
+	put(m, x, z, range_f(0, TAU), sc * range_f(0.85, 1.15))
+	circle(x, z, 1.1, "tree")
+
+# ---------------- Candy Land
+
+func _candy_thing(x: float, z: float) -> void:
+	var r := rng.randf()
+	if r < 0.25:
+		put("food/lollypop", x, z, range_f(0, TAU), 24.0)
+		circle(x, z, 1.0, "candy")
+	elif r < 0.45:
+		put(pick(["holiday/candy-cane-red", "holiday/candy-cane-green"]), x, z, range_f(0, TAU), 16.0)
+		circle(x, z, 1.2, "candy")
+	elif r < 0.6:
+		put("food/cupcake", x, z, range_f(0, TAU), 14.0)
+		circle(x, z, 2.4, "candy")
+	elif r < 0.75:
+		put("food/ice-cream", x, z, range_f(0, TAU), 15.0)
+		circle(x, z, 1.8, "candy")
+	elif r < 0.9:
+		put(pick(["food/donut-sprinkles", "food/donut-chocolate"]), x, z, range_f(0, TAU), 24.0)
+		circle(x, z, 2.8, "candy")
+	else:
+		put("food/cake-birthday", x, z, range_f(0, TAU), 13.0)
+		circle(x, z, 4.0, "candy")
+
+func _candy_park(rect: Rect2) -> void:
+	var c := rect.get_center()
+	put("food/cake-birthday", c.x, c.y, 0.0, 22.0)
+	circle(c.x, c.y, 6.8, "candy")
+	for i in 30:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 4.5):
+			continue
+		_candy_thing(x, z)
+
+# ---------------- Safari Park
+
+func _safari_block(rect: Rect2) -> void:
+	for i in 16:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 4.0):
+			continue
+		if rng.randf() < 0.7:
+			_tree(x, z, ["nature/tree_palmTall", "nature/tree_palmBend", "nature/tree_fat", "nature/tree_detailed"])
+		else:
+			put(pick(["nature/rock_largeA", "nature/rock_largeB"]), x, z, range_f(0, TAU), 5.0)
+			circle(x, z, 2.2, "rock")
+	var animals := ["cube-pets/animal-giraffe", "cube-pets/animal-elephant", "cube-pets/animal-lion",
+		"cube-pets/animal-monkey", "cube-pets/animal-panda", "cube-pets/animal-tiger", "cube-pets/animal-koala",
+		"cube-pets/animal-deer", "cube-pets/animal-parrot"]
+	for i in 3:
+		wanderers.append({"model": pick(animals), "home": rect.grow(-6.0), "scale": 2.4})
+
+# ---------------- Happy Farm
+
+func _farm_block(rect: Rect2) -> void:
+	var c := rect.get_center()
+	# windmill or barn-house in the middle
+	if rng.randf() < 0.5:
+		put("minigolf/windmill", c.x, c.y, range_f(0, TAU), 7.0)
+		circle(c.x, c.y, 4.0, "house")
+	else:
+		put(pick(["city-suburban/building-type-b", "city-suburban/building-type-d"]), c.x, c.y, range_f(0, TAU), 8.0)
+		circle(c.x, c.y, 7.0, "house")
+	# crop rows
+	var x := rect.position.x + 6.0
+	var row_z0 := rect.position.y + 6.0
+	var crop: String = pick(["nature/plant_bush", "nature/plant_bushLarge", "nature/flower_yellowA"])
+	while x < rect.position.x + 20.0:
+		var z := row_z0
+		while z < rect.end.y - 6.0:
+			put(crop, x, z, range_f(0, TAU), 5.0)
+			z += 3.0
+		x += 4.0
+	# hay bales
+	for i in 5:
+		var hx := range_f(c.x + 8, rect.end.x - 5)
+		var hz := range_f(rect.position.y + 5, rect.end.y - 5)
+		if _blocked_raw(hx, hz, 2.5):
+			continue
+		put(pick(["graveyard/hay-bale", "graveyard/hay-bale-bundled"]), hx, hz, range_f(0, TAU), 5.0)
+		circle(hx, hz, 1.6, "hay")
+	for i in 3:
+		_tree(range_f(rect.position.x + 3, rect.end.x - 3), rect.end.y - 3.0, ["nature/tree_oak", "nature/tree_default"])
+	var farm_animals := ["cube-pets/animal-cow", "cube-pets/animal-pig", "cube-pets/animal-chick",
+		"cube-pets/animal-bunny", "cube-pets/animal-dog"]
+	var home := Rect2(c.x + 6.0, rect.position.y + 6.0, rect.end.x - c.x - 12.0, rect.size.y - 12.0)
+	for i in 3:
+		wanderers.append({"model": pick(farm_animals), "home": home, "scale": 2.0})
+
+# ---------------- Sunny Beach
+
+func _beach_block(rect: Rect2) -> void:
+	for i in 14:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 4.0):
+			continue
+		var r := rng.randf()
+		if r < 0.5:
+			put(pick(["pirate/palm-straight", "pirate/palm-bend"]), x, z, range_f(0, TAU), 2.0)
+			circle(x, z, 1.1, "tree")
+		elif r < 0.8:
+			put(pick(["city-commercial/detail-parasol-a", "city-commercial/detail-parasol-b"]), x, z, range_f(0, TAU), 12.0)
+			circle(x, z, 0.6, "pole")
+		else:
+			put(pick(["pirate/rocks-sand-a", "pirate/rocks-sand-b"]), x, z, range_f(0, TAU), 0.8)
+			circle(x, z, 2.0, "rock")
+	wanderers.append({"model": "cube-pets/animal-crab", "home": rect.grow(-8.0), "scale": 1.8})
+	wanderers.append({"model": "cube-pets/animal-penguin", "home": rect.grow(-8.0), "scale": 1.8})
+
+func _lagoon(rect: Rect2) -> void:
+	var inner := rect.grow(-6.0)
+	_water(inner)
+	box(inner.position.x + 1.0, inner.position.y + 1.0, inner.end.x - 1.0, inner.end.y - 1.0, "water")
+	water_areas.append(inner)
+	put("pirate/ship-pirate-small", inner.get_center().x - 10.0, inner.get_center().y, 0.6, 1.3, -0.6)
+	put("pirate/ship-small", inner.get_center().x + 12.0, inner.get_center().y + 8.0, -1.9, 1.1, -0.6)
+	for k in 10:
+		var a := k * TAU / 10.0
+		var p := rect.get_center() + Vector2(cos(a), sin(a)) * (rect.size.x * 0.5 - 2.5)
+		if _blocked_raw(p.x, p.y, 1.5):
+			continue
+		put(pick(["pirate/palm-straight", "pirate/palm-bend"]), p.x, p.y, range_f(0, TAU), 1.8)
+
+func _water(rect: Rect2) -> void:
+	var w := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = rect.size
+	w.mesh = pm
+	w.position = Vector3(rect.get_center().x, 0.08, rect.get_center().y)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/water.gdshader")
+	w.material_override = mat
+	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(w)
+
+func _pond(cx: float, cz: float, r: float) -> void:
+	var w := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = 0.1
+	cm.radial_segments = 32
+	w.mesh = cm
+	w.position = Vector3(cx, 0.06, cz)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/water.gdshader")
+	w.material_override = mat
+	add_child(w)
+	var rim := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = r + 1.6
+	rm.bottom_radius = r + 1.8
+	rm.height = 0.08
+	rm.radial_segments = 32
+	rim.mesh = rm
+	rim.position = Vector3(cx, 0.03, cz)
+	rim.material_override = _flat_mat(Color("f4e1a1"))
+	add_child(rim)
+	for k in 7:
+		var a := rng.randf() * TAU
+		put("nature/rock_smallA", cx + cos(a) * (r + 1.0), cz + sin(a) * (r + 1.0), range_f(0, TAU), 4.0)
+	circle(cx, cz, r, "water")
+	water_areas.append({"c": Vector2(cx, cz), "r": r})
+
+# ------------------------------------------------------------------ outer ring
+
+func _build_outer_ring() -> void:
+	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
+	var placed := 0
+	while placed < 7:
+		var x := range_f(-HALF + 15.0, HALF - 15.0)
+		var z := range_f(-HALF + 15.0, HALF - 15.0)
+		if absf(x) < inner + 8.0 and absf(z) < inner + 8.0:
+			continue
+		if _blocked_raw(x, z, 12.0):
+			continue
+		_pond(x, z, range_f(5.0, 8.0))
+		placed += 1
+	placed = 0
+	var tries := 0
+	while placed < 170 and tries < 3000:
+		tries += 1
+		var x := range_f(-HALF + 2.0, HALF - 2.0)
+		var z := range_f(-HALF + 2.0, HALF - 2.0)
+		if absf(x) < inner and absf(z) < inner:
+			continue
+		if _blocked_raw(x, z, 2.5):
+			continue
+		match GameData.zone_at(x, z):
+			GameData.Zone.CANDY: _candy_thing(x, z)
+			GameData.Zone.SAFARI: _tree(x, z, ["nature/tree_palmTall", "nature/tree_fat", "nature/tree_detailed"])
+			GameData.Zone.BEACH:
+				put(pick(["pirate/palm-straight", "pirate/palm-bend"]), x, z, range_f(0, TAU), 2.0)
+				circle(x, z, 1.1, "tree")
+			_: _tree(x, z, ["nature/tree_oak", "nature/tree_default", "nature/tree_pineRoundA", "nature/tree_cone", "nature/tree_fat"])
+		placed += 1
+	placed = 0
+	tries = 0
+	while placed < 45 and tries < 2000:
+		tries += 1
+		var x := range_f(-HALF + 5.0, HALF - 5.0)
+		var z := range_f(-HALF + 5.0, HALF - 5.0)
+		if absf(x) < inner and absf(z) < inner:
+			continue
+		if _blocked_raw(x, z, 3.0):
+			continue
+		var s := range_f(3.0, 5.0)
+		put(pick(["nature/rock_largeA", "nature/rock_largeB", "nature/stone_largeA"]), x, z, range_f(0, TAU), s)
+		circle(x, z, s * 0.42, "rock")
+		placed += 1
+	# flowers and mushrooms for colour (no collision)
+	for i in 260:
+		var x := range_f(-HALF, HALF)
+		var z := range_f(-HALF, HALF)
+		if on_road(x, z, 1.0) or _blocked_raw(x, z, 1.0):
+			continue
+		var zone := GameData.zone_at(x, z)
+		if zone == GameData.Zone.BEACH or zone == GameData.Zone.TOWN:
+			continue
+		put(pick(["nature/flower_redA", "nature/flower_yellowA", "nature/flower_purpleA", "nature/mushroom_red", "platformer/flowers"]),
+			x, z, range_f(0, TAU), 5.0)
+
+# ------------------------------------------------------------------ road features
+
+func _build_road_features() -> void:
+	var slots := []
+	for r in ROADS:
+		for k in ROADS.size() - 1:
+			var a: float = ROADS[k]
+			var b: float = ROADS[k + 1]
+			for f in [0.25, 0.5, 0.75]:
+				var t: float = a + (b - a) * f
+				slots.append({"x": r, "z": t, "dx": 0.0, "dz": 1.0})
+				slots.append({"x": t, "z": r, "dx": 1.0, "dz": 0.0})
+	# shuffle with our rng so the map is the same every time
+	for i in range(slots.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var tmp = slots[i]; slots[i] = slots[j]; slots[j] = tmp
+	for sp in slots:
+		if absf(sp.x) < 60.0 and absf(sp.z) < 60.0 and absf(sp.x) + absf(sp.z) > 30.0:
+			car_wash = sp
+			break
+	slots.erase(car_wash)
+	var wash_pos := Vector2(car_wash.x, car_wash.z)
+	var px: float = car_wash.dz
+	var pz: float = car_wash.dx
+	var half := ROAD_W * 0.5 + 1.0
+	for side in [-half, half]:
+		var cx: float = car_wash.x + px * side
+		var cz: float = car_wash.z + pz * side
+		var hx := 0.6 + absf(car_wash.dx) * 2.4
+		var hz := 0.6 + absf(car_wash.dz) * 2.4
+		box(cx - hx, cz - hz, cx + hx, cz + hz, "wash")
+
+	var take := func(n: int) -> Array:
+		var out := []
+		var i := 0
+		while i < slots.size() and out.size() < n:
+			var sp: Dictionary = slots[i]
+			if (absf(sp.x) < 15.0 and absf(sp.z) < 15.0) or Vector2(sp.x, sp.z).distance_to(wash_pos) < 20.0:
+				i += 1
+				continue
+			slots.remove_at(i)
+			out.append(sp)
+		return out
+	for sp in take.call(10):
+		var sgn := 1.0 if rng.randf() < 0.5 else -1.0
+		ramps.append({"x": sp.x, "z": sp.z, "dx": sp.dx * sgn, "dz": sp.dz * sgn})
+	boosters = take.call(16)
+	for sp in take.call(14):
+		puddles.append({"x": sp.x, "z": sp.z, "colour": rng.randi() % GameData.COLOURS.size()})
+	for sp in take.call(18):
+		var ppx: float = sp.dz
+		var ppz: float = sp.dx
+		var h := ROAD_W * 0.5 + 3.0
+		animal_paths.append({"a": Vector2(sp.x - ppx * h, sp.z - ppz * h), "b": Vector2(sp.x + ppx * h, sp.z + ppz * h),
+			"kind": "chick" if rng.randf() < 0.5 else "penguin"})
+
+func ramp_height(along: float) -> float:
+	var t := 1.0 - absf(along) / (RAMP_LEN * 0.5)
+	return clampf(t, 0.0, 1.0) * RAMP_H
+
+func _build_pickup_spots() -> void:
+	var tries := 0
+	while heart_spots.size() < 20 and tries < 4000:
+		tries += 1
+		var p := Vector2(range_f(-HALF + 15, HALF - 15), range_f(-HALF + 15, HALF - 15))
+		if _blocked_raw(p.x, p.y, 3.0) or _near_any(p, heart_spots, 35.0):
+			continue
+		heart_spots.append(p)
+	tries = 0
+	while balloon_spots.size() < 28 and tries < 4000:
+		tries += 1
+		var p := Vector2(range_f(-HALF + 10, HALF - 10), range_f(-HALF + 10, HALF - 10))
+		if _blocked_raw(p.x, p.y, 2.5) or _near_any(p, balloon_spots, 20.0):
+			continue
+		balloon_spots.append(p)
+
+func _near_any(p: Vector2, arr: Array, d: float) -> bool:
+	for q in arr:
+		if p.distance_to(q) < d:
+			return true
+	return false
+
+## A random free spot for a star: mostly on roads, sometimes off-road.
+func random_star_spot(avoid: Array) -> Vector2:
+	for _i in 400:
+		var p: Vector2
+		if rng.randf() < 0.7:
+			var r: float = pick(ROADS)
+			var t := range_f(ROADS[0], ROADS[-1])
+			p = Vector2(r, t) if rng.randf() < 0.5 else Vector2(t, r)
+		else:
+			p = Vector2(range_f(-HALF + 10, HALF - 10), range_f(-HALF + 10, HALF - 10))
+		if absf(p.x) < 15.0 and absf(p.y) < 15.0:
+			continue
+		if blocked(p.x, p.y, 3.0) or _near_any(p, avoid, 30.0):
+			continue
+		return p
+	return Vector2(ROADS[1], range_f(-200, 200))
+
+# ------------------------------------------------------------------ collision grid
+
+func _key(gx: int, gz: int) -> int:
+	return (gx + 1000) * 4096 + (gz + 1000)
+
+func _add_to_grid(c: Collider) -> void:
+	var gx0 := floori(c.x0 / CELL) - 1
+	var gx1 := floori(c.x1 / CELL) + 1
+	var gz0 := floori(c.z0 / CELL) - 1
+	var gz1 := floori(c.z1 / CELL) + 1
+	for gx in range(gx0, gx1 + 1):
+		for gz in range(gz0, gz1 + 1):
+			var k := _key(gx, gz)
+			if not grid.has(k):
+				grid[k] = []
+			grid[k].append(c)
+
+const _EMPTY: Array = []
+
+func nearby(x: float, z: float) -> Array:
+	return grid.get(_key(floori(x / CELL), floori(z / CELL)), _EMPTY)
+
+func blocked(x: float, z: float, r: float) -> bool:
+	for c in nearby(x, z):
+		if c.penetration(x, z, r) != Vector2.ZERO:
+			return true
+	return false
