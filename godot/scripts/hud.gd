@@ -167,15 +167,14 @@ func _dial_move(p: Vector2) -> void:
 	dial_amount = minf(d, 1.0)
 	var power := clampf((d - DEAD_ZONE) / (1.0 - DEAD_ZONE), 0.35, 1.0)
 	var forward := absf(a) <= deg_to_rad(125.0)
-	var sv := sin(a)
-	steer = signf(sv) * pow(absf(sv), 1.6)
-	if forward:
-		throttle = power
-	else:
-		throttle = -power
-		# backing up: point the dial down-left to back the car's nose to the left,
-		# like turning a steering wheel while looking back
-		steer = signf(sv) * pow(absf(sv), 1.6)
+	# Steering follows the finger's angle in a straight line: a little to the side
+	# turns a little, 75 degrees or more is full lock. A small band around straight
+	# ahead (and straight back) means "go straight", so the car doesn't wander.
+	var off := a if forward else signf(a) * (PI - absf(a))
+	var full := deg_to_rad(75.0) if forward else deg_to_rad(50.0)
+	var band := deg_to_rad(7.0)
+	steer = signf(off) * clampf((absf(off) - band) / (full - band), 0.0, 1.0)
+	throttle = power if forward else -power
 
 ## Keyboard / gamepad (for testing on a computer)
 func keyboard_drive() -> void:

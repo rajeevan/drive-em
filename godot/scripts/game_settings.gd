@@ -16,6 +16,7 @@ var police_mode := false
 var total_stars := 0
 var unlock_all := false
 var music_on := true
+var pretty := false
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -33,11 +34,12 @@ func load_settings() -> void:
 	total_stars = cf.get_value("s", "total_stars", total_stars)
 	unlock_all = cf.get_value("s", "unlock_all", unlock_all)
 	music_on = cf.get_value("s", "music_on", music_on)
+	pretty = cf.get_value("s", "pretty", pretty)
 
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
-			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on"]:
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 

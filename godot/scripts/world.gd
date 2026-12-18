@@ -9,6 +9,8 @@ const HALF := 300.0
 const ROAD_W := 10.0
 const CELL := 16.0
 const CHUNK := 80.0
+## Things further than this from the camera are not drawn (fog hides the edge).
+const VIEW_RANGE := 210.0
 const ROADS := [-240.0, -160.0, -80.0, 0.0, 80.0, 160.0, 240.0]
 const RAMP_LEN := 9.0
 const RAMP_H := 1.3
@@ -114,16 +116,26 @@ func put(path: String, x: float, z: float, rot := 0.0, s := 1.0, y := 0.0, flat 
 func _flush_batches() -> void:
 	for key in _batches:
 		var b: Dictionary = _batches[key]
+		# put each chunk's node at the chunk's middle, so far chunks can be skipped by distance
+		var centre := Vector3.ZERO
+		for t in b.xforms:
+			centre += t.origin
+		centre /= b.xforms.size()
+		centre.y = 0.0
 		for part in parts(b.path):
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = part[0]
 			mm.instance_count = b.xforms.size()
 			for i in b.xforms.size():
-				mm.set_instance_transform(i, b.xforms[i] * part[1])
+				var t: Transform3D = b.xforms[i] * part[1]
+				t.origin -= centre
+				mm.set_instance_transform(i, t)
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.visibility_range_end = 320.0
+			mmi.position = centre
+			mmi.visibility_range_end = VIEW_RANGE
+			mmi.visibility_range_end_margin = 20.0
 			for flat in NO_SHADOW:
 				if b.path.begins_with(flat):
 					mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -558,7 +570,7 @@ func _build_outer_ring() -> void:
 		placed += 1
 	placed = 0
 	var tries := 0
-	while placed < 170 and tries < 3000:
+	while placed < 120 and tries < 3000:
 		tries += 1
 		var x := range_f(-HALF + 2.0, HALF - 2.0)
 		var z := range_f(-HALF + 2.0, HALF - 2.0)
@@ -589,7 +601,7 @@ func _build_outer_ring() -> void:
 		circle(x, z, s * 0.42, "rock")
 		placed += 1
 	# flowers and mushrooms for colour (no collision)
-	for i in 260:
+	for i in 120:
 		var x := range_f(-HALF, HALF)
 		var z := range_f(-HALF, HALF)
 		if on_road(x, z, 1.0) or _blocked_raw(x, z, 1.0):

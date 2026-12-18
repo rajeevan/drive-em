@@ -19,6 +19,7 @@ func _init():
 	test_brakes_before_reversing()
 	test_reverse_when_stopped()
 	test_gearbox()
+	test_steering()
 	test_never_stuck()
 	test_cars_build()
 	test_ramps_on_roads()
@@ -70,6 +71,27 @@ func test_reverse_when_stopped():
 	var car := CarPhysics.new()
 	car.update(1.0 / 60.0, 0.0, -1.0, null)
 	check(car.reversing() and not car.braking, "gear changes at once, no braking")
+
+func test_steering():
+	print("steering")
+	var car := CarPhysics.new()
+	for i in 60: car.update(1.0 / 60.0, 0.0, 0.5, null)   # crawl
+	var h0 := car.heading
+	for i in 30: car.update(1.0 / 60.0, 0.4, 0.5, null)   # small turn for half a second at low speed
+	check(absf(car.heading - h0) > 0.08, "answers a small turn at low speed (%.2f rad)" % absf(car.heading - h0))
+	var fast := CarPhysics.new()
+	for i in 300: fast.update(1.0 / 60.0, 0.0, 1.0, null)
+	for i in 60: fast.update(1.0 / 60.0, 1.0, 1.0, null)
+	var h1 := fast.heading
+	for i in 30: fast.update(1.0 / 60.0, 0.0, 1.0, null)    # let go
+	check(absf(fast.heading - h1) < 0.15, "stops turning soon after letting go (%.2f rad more)" % absf(fast.heading - h1))
+	var rate := 0.0
+	var c2 := CarPhysics.new()
+	for i in 300: c2.update(1.0 / 60.0, 0.0, 1.0, null)
+	var hh := c2.heading
+	for i in 60: c2.update(1.0 / 60.0, 1.0, 1.0, null)
+	rate = absf(c2.heading - hh)
+	check(rate > 0.5 and rate < 1.3, "full lock at top speed is calm (%.2f rad in 1 s)" % rate)
 
 func test_gearbox():
 	print("gearbox")

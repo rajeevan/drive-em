@@ -35,6 +35,7 @@ var _painted := -1
 var _music_streams := {}
 var _amb_streams := {}
 var _fade_music := 1.0
+var environment: Environment
 ## Set by automated tests to drive without touch input: Vector2(steer, throttle).
 var test_input = null
 
@@ -115,9 +116,7 @@ func _setup_environment() -> void:
 	sm.ground_horizon_color = Color("bfe6ff")
 	sm.sun_angle_max = 30.0
 	sky.sky_material = sm
-	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.3
 	env.ambient_light_sky_contribution = 0.5
 	env.ambient_light_color = Color(0.9, 0.93, 1.0)
@@ -129,9 +128,10 @@ func _setup_environment() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color("cfeaff")
-	env.fog_depth_begin = 160.0
-	env.fog_depth_end = 420.0
+	env.fog_depth_begin = 110.0
+	env.fog_depth_end = 200.0
 	env.fog_sky_affect = 0.0
+	environment = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -141,9 +141,29 @@ func _setup_environment() -> void:
 	sun.light_color = Color(1.0, 0.97, 0.9)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 110.0
 	add_child(sun)
+	apply_graphics()
+
+## Light graphics by default so it runs smoothly on any tablet; "extra pretty" for fast ones.
+func apply_graphics() -> void:
+	var pretty := settings.pretty
+	Engine.max_fps = 60
+	get_viewport().scaling_3d_scale = 1.0 if pretty else 0.75
+	environment.glow_enabled = pretty
+	if pretty:
+		environment.background_mode = Environment.BG_SKY
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		environment.ambient_light_energy = 0.3
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 110.0
+	else:
+		environment.background_mode = Environment.BG_COLOR
+		environment.background_color = Color("8fd0ff")
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		environment.ambient_light_color = Color(0.82, 0.88, 1.0)
+		environment.ambient_light_energy = 0.42
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 55.0
 
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
@@ -184,7 +204,7 @@ func _switch_zone_audio(z: int) -> void:
 # ------------------------------------------------------------------ frame
 
 func _process(delta: float) -> void:
-	var dt := minf(delta, 0.05)
+	var dt := minf(delta, 0.1)
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
@@ -196,7 +216,15 @@ func _process(delta: float) -> void:
 			throttle = test_input.y
 	var max_speed := CarPhysics.MAX_SPEED * car.boost_factor()
 	car.accel_scale = gearbox.accel_factor()
-	var bump := car.update(dt, steer, throttle, world)
+	# fixed small physics steps, so steering feels the same at any frame rate
+	var bump := 0.0
+	var steps := maxi(1, ceili(dt / (1.0 / 60.0)))
+	var squeal := false
+	var changed := false
+	for i in steps:
+		bump = maxf(bump, car.update(dt / steps, steer, throttle, world))
+		squeal = squeal or car.brake_squeal
+		changed = changed or car.gear_changed
 	if bump > 0.0:
 		sfx.boing(bump)
 		_shake = minf(0.6, bump / 25.0)
@@ -205,9 +233,9 @@ func _process(delta: float) -> void:
 			effects.splash(Vector3(car.x, 0, car.z), Color(0.4, 0.8, 1.0))
 		elif car.last_hit != null and car.last_hit.kind == "candy":
 			sfx.play("plop", 0.6, 1.2, 0.3)
-	if car.brake_squeal:
+	if squeal:
 		sfx.play("brake_squeak", 0.7, randf_range(0.95, 1.05), 0.4)
-	if car.gear_changed:
+	if changed:
 		sfx.play("click", 0.35)
 	# reverse beeps while backing up
 	if car.reversing() and (absf(car.speed) > 0.2 or throttle < 0.0):
@@ -245,7 +273,7 @@ func _process(delta: float) -> void:
 
 func _update_camera(dt: float, snap := false) -> void:
 	# follow the car's turns smoothly; reversing doesn't swing the camera round
-	_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 2.5))
+	_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
 	var z := settings.zoom
 	var fwd := Vector3(sin(_cam_heading), 0, cos(_cam_heading))
 	var target := Vector3(car.x, car.hop * 0.3, car.z)
@@ -404,6 +432,9 @@ func _on_setting_changed(what: String) -> void:
 			_apply_audio_settings()
 		"locked":
 			sfx.play("horn_beep", 0.5, 0.8)
+		"graphics":
+			apply_graphics()
+			sfx.play("click", 0.5)
 		"dial", "zoom", "unlock":
 			sfx.play("click", 0.5)
 

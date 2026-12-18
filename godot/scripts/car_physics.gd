@@ -12,9 +12,11 @@ const ROLL := 5.0
 const GEAR_PAUSE := 0.35
 const BOOST := 1.6
 const DRIFT_SPEED := 11.0
-const MIN_TURN_RADIUS := 7.0
-const TURN_RADIUS_PER_SPEED := 0.75
-const STEER_RATE := 2.2
+## How fast the wheel turns towards the dial (per second), and how fast it comes back to centre.
+const STEER_RATE := 4.5
+const STEER_RETURN := 9.0
+## Most the car can turn (radians per second); about the same at every speed so it always answers.
+const MAX_YAW := 1.25
 const RADIUS := 1.7
 
 var x := 0.0
@@ -100,26 +102,29 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 		boost_time -= dt
 
 	# steering: rate limited, turn circle widens with speed, no turning when stopped or flying
-	var max_rate := STEER_RATE * dt
+	var toward_centre := absf(steer) < absf(smooth_steer) or signf(steer) != signf(smooth_steer)
+	var max_rate := (STEER_RETURN if toward_centre else STEER_RATE) * dt
 	smooth_steer += clampf(steer - smooth_steer, -max_rate, max_rate)
 	var vabs := absf(speed)
 	var in_air := airborne()
 	var wheel_lock := 0.5 / (1.0 + vabs / 8.0)
-	steer_angle += (-smooth_steer * wheel_lock - steer_angle) * minf(1.0, dt * 8.0)
-	var turn_radius := MIN_TURN_RADIUS + vabs * TURN_RADIUS_PER_SPEED
+	steer_angle += (-smooth_steer * wheel_lock - steer_angle) * minf(1.0, dt * 10.0)
+	# turning rate: builds up over the first few metres per second, then eases off
+	# a little at top speed so fast driving stays calm
+	var yaw := MAX_YAW * clampf(vabs / 4.0, 0.0, 1.0) * (1.0 - 0.35 * clampf(vabs / MAX_SPEED, 0.0, 1.0))
 	if not in_air:
-		heading += -smooth_steer * (vabs / turn_radius) * signf(speed) * dt
+		heading += -smooth_steer * yaw * signf(speed) * dt
 
-	# drift: turning hard at speed the tyres let go a little
-	drifting = not in_air and speed > DRIFT_SPEED and absf(smooth_steer) > 0.45
+	# drift: turning hard at speed the tyres let go a little (the look, not much extra turn)
+	drifting = not in_air and speed > DRIFT_SPEED and absf(smooth_steer) > 0.6
 	if drifting:
-		heading += -smooth_steer * (vabs / turn_radius) * 0.35 * dt
-	var grip := 3.2 if drifting else 14.0
+		heading += -smooth_steer * yaw * 0.12 * dt
+	var grip := 4.0 if drifting else 16.0
 	var d := wrapf(heading - move_heading, -PI, PI)
 	move_heading += d * minf(1.0, dt * grip)
 	drift_angle = d
 	if drifting:
-		speed *= (1.0 - 0.12 * dt)
+		speed *= (1.0 - 0.1 * dt)
 
 	x += sin(move_heading) * speed * dt
 	z += cos(move_heading) * speed * dt
