@@ -442,7 +442,7 @@ func update(dt: float, car: CarPhysics) -> void:
 		st.position = View.lifted(s.pos, h)
 		st.rotation = up
 		var spin := cos(time * 2.0 + s.phase)
-		st.scale = Vector2(absf(spin) * 0.85 + 0.15, 1.0) * 3.6 / _star_tex.get_size().x
+		st.scale = View.upright_scale(Vector2(absf(spin) * 0.85 + 0.15, 1.0) * 3.6 / _star_tex.get_size().x)
 		st.modulate = Color(1.15, 1.1, 0.9) if spin > 0.0 else Color(0.95, 0.8, 0.4)
 		s.glow.position = st.position
 		s.glow.scale = Vector2.ONE * (4.5 + 0.5 * sin(time * 5.0 + s.phase)) / 64.0
@@ -481,7 +481,7 @@ func update(dt: float, car: CarPhysics) -> void:
 		var beat := 1.0 + 0.1 * maxf(0.0, sin(time * 7.0))
 		n.position = View.lifted(hh.pos, 1.5 + 0.3 * sin(time * 2.5 + hh.pos.x))
 		n.rotation = up + 0.15 * sin(time * 1.8 + hh.pos.y)
-		n.scale = Vector2.ONE * 2.4 * beat / _heart_tex.get_size().x
+		n.scale = View.upright_scale(Vector2.ONE * 2.4 * beat / _heart_tex.get_size().x)
 		if cp.distance_to(hh.pos) < 3.2:
 			hh.gone = true
 			hh.back = time + 40.0
@@ -505,6 +505,7 @@ func update(dt: float, car: CarPhysics) -> void:
 		var sway := Vector2(cos(up), sin(up)) * 0.3 * sin(time * 1.1 + b.phase)
 		n.position = View.lifted(b.pos + sway, h)
 		n.rotation = up + 0.08 * sin(time * 1.1 + b.phase)
+		n.scale = View.upright_scale(Vector2.ONE * 2.6 / _balloon_tex.get_size().x)
 		line.points = PackedVector2Array([b.pos, View.lifted(b.pos + sway * 0.5, h * 0.5), View.lifted(b.pos + sway, h - 1.4)])
 		if cp.distance_to(b.pos) < 2.8:
 			b.gone = true
@@ -554,7 +555,7 @@ func update(dt: float, car: CarPhysics) -> void:
 			var v_along: float = car.speed * (sin(car.heading) * r.dx + cos(car.heading) * r.dz)
 			var going_out: bool = (a > 0.0 and v_along > 0.0) or (a < 0.0 and v_along < 0.0)
 			if going_out and absf(a) < 1.2 and absf(car.speed) > 6.0 and not _airborne:
-				car.launch(2.5 + absf(car.speed) * 0.42)
+				car.launch(3.0 + absf(car.speed) * 0.5)
 				_airborne = true
 				fun.emit("ramp", cp, null)
 	if on_ramp and not _airborne and car.hop < ramp_y:

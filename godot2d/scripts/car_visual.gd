@@ -4,6 +4,8 @@ extends Node2D
 ## repaintable body, cartoon wobble after bumps, a hop over stones and ramps,
 ## tyre smoke when drifting, and flashing lights on the police car.
 
+const JUMP_SHOW := 1.8
+
 var sprite: StackSprite
 var fx: Node2D
 var lights_on := false
@@ -19,6 +21,7 @@ var _flash := 0.0
 var _flash_col := Color.WHITE
 var _can_paint := false
 var _rear := 0.0
+var _jump_k := 1.0
 
 static var _glow: Texture2D
 static var _puff: Texture2D
@@ -144,10 +147,15 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	var p := Vector2(car.x, car.z)
 	var wob := sin(_t * 22.0) * car.wobble * 0.12
 	sprite.place(p, car.heading + wob)
-	sprite.lift = car.hop
+	# jumps are shown bigger than they are: higher, and the car grows as it comes up towards you
+	var flying := absf(car.hop_vel) > 0.01
+	_jump_k = move_toward(_jump_k, JUMP_SHOW if flying else 1.0, dt * 4.0)
+	var shown := car.hop * _jump_k
+	sprite.lift = shown
+	var grow := 1.0 + shown * 0.07
 	# a cartoon squash after a bump
 	var sq := 1.0 + sin(_t * 18.0) * car.wobble * 0.1
-	sprite.scale = Vector2(sq, 2.0 - sq)
+	sprite.scale = Vector2(sq, 2.0 - sq) * grow
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - dt * 1.5)
 		sprite.set_flash(_flash_col, _flash)
@@ -161,13 +169,13 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 			"head": on = lights_on and not police
 		s.visible = on
 		if on:
-			s.position = View.lifted(xf * l[1], l[2] + car.hop)
+			s.position = View.lifted(xf * (l[1] * grow), l[2] * grow + shown)
 	var blink := fmod(_t * 4.0, 2.0) < 1.0
 	for i in _bar.size():
 		var b: Array = _bar[i]
 		var s: Sprite2D = b[0]
 		var lit := lights_on and ((i == 0) == blink)
-		s.position = View.lifted(xf * b[1], b[2] + car.hop)
+		s.position = View.lifted(xf * (b[1] * grow), b[2] * grow + shown)
 		s.scale = Vector2.ONE * (0.05 if lit else 0.018)
 		s.modulate.a = 1.0 if lit else 0.6
 	for sm in _smoke:

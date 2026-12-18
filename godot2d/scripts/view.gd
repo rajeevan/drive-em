@@ -5,7 +5,10 @@ extends RefCounted
 
 static var cam_center := Vector2.ZERO
 static var cam_up := Vector2(0, -1)
-static var tilt := 0.45
+## The camera looks from behind and above: the ground is squashed top-to-bottom on screen
+## by squash, and tall things lean up the screen by tilt per unit of height.
+static var squash := 0.7
+static var tilt := 0.9
 static var persp := 0.012
 static var sun := Vector2(0.6, 0.45)
 
@@ -23,3 +26,7 @@ static func lifted(p: Vector2, h: float) -> Vector2:
 ## Screen-upright rotation for sprites (stars, balloons, glows).
 static func upright() -> float:
 	return atan2(cam_up.x, -cam_up.y)
+
+## Scale for an upright sprite so the camera's squash doesn't flatten it.
+static func upright_scale(s: Vector2) -> Vector2:
+	return Vector2(s.x, s.y / squash)

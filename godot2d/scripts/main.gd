@@ -4,9 +4,9 @@ extends Node2D
 ## camera and HUD.
 
 ## How many map units fit across the screen height at zoom 1.
-const VIEW_UNITS := 32.0
+const VIEW_UNITS := 29.0
 ## The car sits below the middle of the screen so you see more of what's ahead.
-const LOOK_AHEAD := 6.5
+const LOOK_AHEAD := 9.0
 
 var settings := GameSettings.new()
 var world: World
@@ -250,7 +250,7 @@ func _update_camera(dt: float, snap := false) -> void:
 	camera.rotation = PI - _cam_heading
 	var vp_h := get_viewport().get_visible_rect().size.y
 	var ppu := vp_h / (VIEW_UNITS * z)
-	camera.zoom = Vector2(ppu, ppu)
+	camera.zoom = Vector2(ppu, ppu * View.squash)
 	View.cam_center = camera.position
 	View.cam_up = fwd
 	View.apply()
