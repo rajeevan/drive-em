@@ -16,10 +16,23 @@ class Car {
     var z = 0f
     var heading = 0f
     var speed = 0f
+    private var smoothSteer = 0f
+    /** Direction the car is actually travelling (differs from heading while drifting). */
+    private var moveHeading = 0f
+    var drifting = false
+        private set
+    /** Angle between where the car points and where it slides (radians). */
+    var driftAngle = 0f
+        private set
     var steerAngle = 0f   // visual front wheel angle (radians)
     var wheelSpin = 0f    // visual wheel rotation (radians)
     /** Radius of the current car's wheels (for the spin animation). */
     var wheelR = 0.56f
+    /** Set by the gearbox: less push while changing gear. */
+    var accelScale = 1f
+    /** Seconds of speed boost left (from a booster pad). */
+    var boostTime = 0f
+    val boostFactor get() = if (boostTime > 0f) BOOST else 1f
     var wobble = 0f       // 0..1 squash after a bump, decays
     var bumpCooldown = 0f
     var hop = 0f          // height of the little cartoon jump after a bump
@@ -58,10 +71,10 @@ class Car {
             speed = if (abs(speed) <= f) 0f else speed - f * sign(speed)
         } else if (want == gear) {
             stoppedFor = 0f
-            val top = (if (gear > 0) MAX_SPEED else MAX_REVERSE) * abs(throttle).coerceIn(0.35f, 1f)
+            val top = (if (gear > 0) MAX_SPEED * boostFactor else MAX_REVERSE) * abs(throttle).coerceIn(0.35f, 1f)
             val v = speed * gear // speed in the gear's direction
             when {
-                v < top -> speed += gear * ACCEL * dt * (if (gear < 0) 0.7f else 1f)
+                v < top -> speed += gear * ACCEL * dt * (if (gear < 0) 0.7f else accelScale * boostFactor * (1f - 0.6f * (v / (MAX_SPEED * boostFactor)).coerceIn(0f, 1f)))
                 v > top + 0.5f -> speed -= gear * ROLL * dt
             }
             if ((speed * gear) > top && (speed * gear) - top < 0.5f) speed = top * gear
@@ -92,21 +105,38 @@ class Car {
                 }
             }
         }
-        speed = speed.coerceIn(-MAX_REVERSE, MAX_SPEED)
+        speed = speed.coerceIn(-MAX_REVERSE, MAX_SPEED * boostFactor)
+        if (boostTime > 0f) boostTime -= dt
 
         // --- steering, relative to speed like a real car: the car turns along a circle,
         // so it turns slowly when crawling, and the circle gets wider at high speed
         // so fast driving stays smooth instead of twitchy. No turning when stopped.
+        // The steering wheel turns at a limited rate, so a quick finger flick on the
+        // dial eases in instead of throwing the car around. No steering in the air.
+        val maxRate = STEER_RATE * dt
+        smoothSteer += (steer - smoothSteer).coerceIn(-maxRate, maxRate)
         val v = abs(speed)
-        val wheelLock = 0.55f / (1f + v / 9f)            // front wheels turn less when going fast
-        val targetSteer = -steer * wheelLock
-        steerAngle += (targetSteer - steerAngle) * minOf(1f, dt * 8f)
+        val airborne = hop > 0.25f
+        val wheelLock = 0.5f / (1f + v / 8f)             // front wheels turn less when going fast
+        steerAngle += (-smoothSteer * wheelLock - steerAngle) * minOf(1f, dt * 8f)
         val turnRadius = MIN_TURN_RADIUS + v * TURN_RADIUS_PER_SPEED
-        heading += -steer * (v / turnRadius) * sign(speed) * dt
+        if (!airborne) heading += -smoothSteer * (v / turnRadius) * sign(speed) * dt
+
+        // --- drift: turning hard at speed, the tyres lose a little grip. The car
+        // keeps sliding the old way for a moment while its nose swings round.
+        drifting = !airborne && speed > DRIFT_SPEED && abs(smoothSteer) > 0.45f
+        if (drifting) heading += -smoothSteer * (v / turnRadius) * 0.35f * dt // a touch of oversteer
+        val grip = if (drifting) 3.2f else 14f
+        var d = heading - moveHeading
+        while (d > PI_F) d -= 2 * PI_F
+        while (d < -PI_F) d += 2 * PI_F
+        moveHeading += d * minOf(1f, dt * grip)
+        driftAngle = d
+        if (drifting) speed *= (1f - 0.12f * dt) // sliding scrubs off a little speed
 
         // --- move
-        x += sin(heading) * speed * dt
-        z += cos(heading) * speed * dt
+        x += sin(moveHeading) * speed * dt
+        z += cos(moveHeading) * speed * dt
         wheelSpin += speed * dt / wheelR
 
         // --- collisions
@@ -154,15 +184,28 @@ class Car {
         return 0f
     }
 
+    /** Throws the car up in the air (from a ramp). */
+    fun launch(upSpeed: Float) { hopVel = upSpeed; if (hop < 0.05f) hop = 0.05f }
+
+    /** Keeps the car on top of a ramp surface at this height. */
+    fun rideOn(height: Float) { hop = height; hopVel = 0f }
+
+    val airborneHigh get() = hop > 0.25f
+
     companion object {
         const val MAX_SPEED = 17f
         const val MAX_REVERSE = 7f
-        const val ACCEL = 9f
+        const val ACCEL = 7.5f
         const val BRAKE = 22f
         const val ROLL = 5f
         const val GEAR_PAUSE = 0.35f
-        const val MIN_TURN_RADIUS = 4.5f
-        const val TURN_RADIUS_PER_SPEED = 0.4f
+        const val BOOST = 1.6f
+        const val DRIFT_SPEED = 11f
+        private const val PI_F = Math.PI.toFloat()
+        const val MIN_TURN_RADIUS = 7f
+        const val TURN_RADIUS_PER_SPEED = 0.75f
+        /** How fast the steering can move from centre to full lock, per second. */
+        const val STEER_RATE = 2.2f
         const val RADIUS = 1.7f
 
     }

@@ -51,7 +51,7 @@ class GameRenderer(
     private var respawnAt = -1f
     private var engineTimer = 0f
     private var reverseBeepTimer = 0f
-    private var rpm = 0f
+    private val gearbox = Gearbox()
 
     // confetti / sparkle particles
     private val maxParticles = 160
@@ -60,6 +60,21 @@ class GameRenderer(
     private val life = FloatArray(maxParticles)
     private val pcol = arrayOfNulls<Rgb>(maxParticles)
     private val confetti = intArrayOf(0xFFD60A, 0xFF006E, 0x3A86FF, 0x2DC653, 0xFB5607, 0xFFFFFF).map { Rgb.hex(it) }
+
+    // tyre smoke puffs (drawn see-through)
+    private val maxSmoke = 120
+    private val smX = FloatArray(maxSmoke); private val smY = FloatArray(maxSmoke); private val smZ = FloatArray(maxSmoke)
+    private val sLife = FloatArray(maxSmoke)
+    private var smokeNext = 0
+    private var smokeTimer = 0f
+    private var driftSoundTimer = 0f
+    private lateinit var puffMesh: GlMesh
+
+    private fun puff(x: Float, y: Float, z: Float) {
+        val i = smokeNext; smokeNext = (smokeNext + 1) % maxSmoke
+        smX[i] = x + (rnd.nextFloat() - 0.5f) * 0.4f; smY[i] = y; smZ[i] = z + (rnd.nextFloat() - 0.5f) * 0.4f
+        sLife[i] = SMOKE_LIFE
+    }
 
     private val sky = Rgb.hex(0x9ED8FF)
 
@@ -72,6 +87,7 @@ class GameRenderer(
         buildCarMeshes()
         starMesh = GlMesh(buildStar())
         glowMesh = GlMesh(CarModel.buildGlow())
+        puffMesh = GlMesh(MeshBuilder().apply { smoothBall(0f, 0f, 0f, 1f, 1f, 1f, 10, 6, Rgb(1f, 1f, 1f)) }.toArray())
         cubeMesh = GlMesh(MeshBuilder().apply { boxC(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, Rgb(1f, 1f, 1f), true) }.toArray())
         camHeading = car.heading
         publishStars()
@@ -171,6 +187,22 @@ class GameRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
         }
 
+        // tyre smoke: soft grey puffs that grow and fade
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        for (i in 0 until maxSmoke) {
+            if (sLife[i] <= 0f) continue
+            val t = 1f - sLife[i] / SMOKE_LIFE
+            val r = 0.5f + t * 1.6f
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, smX[i], smY[i], smZ[i])
+            Matrix.scaleM(model, 0, r, r * 0.8f, r)
+            drawMesh(puffMesh, emissive = 0.6f, mul = Rgb(0.92f, 0.92f, 0.94f), alpha = 0.45f * (1f - t))
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
         // particles
         for (i in 0 until maxParticles) {
             if (life[i] <= 0f) continue
@@ -180,6 +212,22 @@ class GameRenderer(
             if (py[i] < 0.1f) { py[i] = 0.1f; vy[i] = -vy[i] * 0.4f; vx[i] *= 0.7f; vz[i] *= 0.7f }
         }
 
+        // drifting: smoke from the rear tyres and a squeal
+        if (car.drifting && abs(car.driftAngle) > 0.05f) {
+            smokeTimer -= dt
+            if (smokeTimer <= 0f) {
+                smokeTimer = 0.035f
+                val ch = cos(car.heading); val shh = sin(car.heading)
+                for (w in 2..3) { // rear wheels, car space -> world
+                    val p = wheelPos[w]
+                    puff(car.x + p[0] * ch + p[2] * shh, 0.4f, car.z - p[0] * shh + p[2] * ch)
+                }
+            }
+            driftSoundTimer -= dt
+            if (driftSoundTimer <= 0f) { sounds.brakeSqueal(); driftSoundTimer = 0.42f }
+        } else driftSoundTimer = 0f
+        for (i in 0 until maxSmoke) if (sLife[i] > 0f) { sLife[i] -= dt; smY[i] += dt * 0.8f }
+
         // brakes, gears and reversing beeps
         if (car.brakeSqueal) sounds.brakeSqueal()
         if (car.gearChanged && car.reversing) reverseBeepTimer = 0f
@@ -188,25 +236,19 @@ class GameRenderer(
             if (reverseBeepTimer <= 0f) { sounds.reverseBeep(); reverseBeepTimer = 0.75f }
         }
 
-        // engine: rpm climbs through three gears going forwards, one gear backwards
-        val v = abs(car.speed)
-        val target = if (car.reversing) {
-            v / Car.MAX_REVERSE * 0.75f
-        } else {
-            val f = v / Car.MAX_SPEED
-            val g = minOf((f * 3f).toInt(), 2)
-            val inGear = (f * 3f - g).coerceIn(0f, 1f)
-            (if (g == 0) inGear else 0.3f + inGear * 0.7f) * (0.85f + 0.05f * g)
-        }
-        val load = if (abs(input.throttle) > 0.1f && !car.braking) 1f else 0f
-        rpm += (target + load * 0.08f - rpm) * (dt * 6f).coerceAtMost(1f)
+        // engine: a pretend four-speed gearbox so you can hear it change gear
+        gearbox.update(dt, car.speed, Car.MAX_SPEED * car.boostFactor, input.throttle, car.reversing, car.braking)
+        car.accelScale = gearbox.accelFactor
         engineTimer -= dt
         if (engineTimer <= 0f) {
-            engineTimer = 0.05f
-            sounds.engine(rpm, load)
+            engineTimer = 0.02f
+            sounds.engine(gearbox.rpm, gearbox.load)
         }
 
         state.carX = car.x; state.carZ = car.z; state.heading = car.heading
+        state.speed01 = abs(car.speed) / Car.MAX_SPEED
+        state.gearLabel = if (car.reversing) "R" else "${gearbox.gear + 1}"
+        state.boosting = car.boostTime > 0f
     }
 
     private fun publishStars() {
@@ -270,6 +312,7 @@ class GameRenderer(
         // gentle body roll in turns makes it feel bouncy
         Matrix.rotateM(model, 0, input.steer * (abs(car.speed) / Car.MAX_SPEED) * 4f, 0f, 0f, 1f)
         System.arraycopy(model, 0, tmp, 0, 16)
+        drawOutline(carMesh, 0.055f)
         drawMesh(carMesh, shine = 1f)
         if (car.braking) drawMesh(brakeMesh, emissive = 1f, tint = 0.15f)
         if (car.reversing) drawMesh(reverseMesh, emissive = 1f)
@@ -278,7 +321,8 @@ class GameRenderer(
             Matrix.translateM(model, 0, p[0], p[1], p[2])
             if (i < 2) Matrix.rotateM(model, 0, Math.toDegrees(car.steerAngle.toDouble()).toFloat(), 0f, 1f, 0f)
             Matrix.rotateM(model, 0, Math.toDegrees(car.wheelSpin.toDouble()).toFloat(), 1f, 0f, 0f)
-            drawMesh(wheelMesh, shine = 0.3f)
+            drawOutline(wheelMesh, 0.04f)
+            drawMesh(wheelMesh, shine = 0.5f)
         }
 
         // light pools on the ground behind the car
@@ -296,6 +340,22 @@ class GameRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
         }
 
+        // tyre smoke: soft grey puffs that grow and fade
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        for (i in 0 until maxSmoke) {
+            if (sLife[i] <= 0f) continue
+            val t = 1f - sLife[i] / SMOKE_LIFE
+            val r = 0.5f + t * 1.6f
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, smX[i], smY[i], smZ[i])
+            Matrix.scaleM(model, 0, r, r * 0.8f, r)
+            drawMesh(puffMesh, emissive = 0.6f, mul = Rgb(0.92f, 0.92f, 0.94f), alpha = 0.45f * (1f - t))
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
         // particles
         for (i in 0 until maxParticles) {
             if (life[i] <= 0f) continue
@@ -308,9 +368,17 @@ class GameRenderer(
         }
     }
 
-    private fun drawMesh(mesh: GlMesh, emissive: Float = 0f, tint: Float = 0f, mul: Rgb = Shader.WHITE, shine: Float = 0f, alpha: Float = 1f) {
+    /** Cartoon outline: the mesh pushed out a little, back faces only, in dark ink. */
+    private fun drawOutline(mesh: GlMesh, width: Float) {
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_FRONT)
+        drawMesh(mesh, emissive = 1f, mul = OUTLINE_INK, outline = width)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+    }
+
+    private fun drawMesh(mesh: GlMesh, emissive: Float = 0f, tint: Float = 0f, mul: Rgb = Shader.WHITE, shine: Float = 0f, alpha: Float = 1f, outline: Float = 0f) {
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
-        shader.setTransform(mvp, model, tint, emissive, mul, shine, alpha)
+        shader.setTransform(mvp, model, tint, emissive, mul, shine, alpha, outline)
         mesh.draw()
     }
 
@@ -359,5 +427,7 @@ class GameRenderer(
         const val CAM_BACK = 10f
         const val CAM_LOOK_AHEAD = 6f
         const val STAR_PICKUP = 3.8f
+        const val SMOKE_LIFE = 1.1f
+        val OUTLINE_INK = Rgb(0.08f, 0.07f, 0.12f)
     }
 }

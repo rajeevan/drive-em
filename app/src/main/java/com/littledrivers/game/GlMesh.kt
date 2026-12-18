@@ -54,6 +54,7 @@ class Shader {
     private val uMul: Int
     private val uShine: Int
     private val uAlpha: Int
+    private val uOutline: Int
 
     init {
         val vs = compile(GLES30.GL_VERTEX_SHADER, VERT)
@@ -77,6 +78,7 @@ class Shader {
         uMul = GLES30.glGetUniformLocation(program, "uMul")
         uShine = GLES30.glGetUniformLocation(program, "uShine")
         uAlpha = GLES30.glGetUniformLocation(program, "uAlpha")
+        uOutline = GLES30.glGetUniformLocation(program, "uOutline")
     }
 
     fun use(camX: Float, camY: Float, camZ: Float, fog: Rgb) {
@@ -85,7 +87,8 @@ class Shader {
         GLES30.glUniform3f(uFog, fog.r, fog.g, fog.b)
     }
 
-    fun setTransform(mvp: FloatArray, model: FloatArray, tint: Float = 0f, emissive: Float = 0f, mul: Rgb = WHITE, shine: Float = 0f, alpha: Float = 1f) {
+    fun setTransform(mvp: FloatArray, model: FloatArray, tint: Float = 0f, emissive: Float = 0f, mul: Rgb = WHITE, shine: Float = 0f, alpha: Float = 1f, outline: Float = 0f) {
+        GLES30.glUniform1f(uOutline, outline)
         GLES30.glUniform1f(uAlpha, alpha)
         GLES30.glUniform1f(uShine, shine)
         GLES30.glUniform3f(uMul, mul.r, mul.g, mul.b)
@@ -117,15 +120,18 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 uniform mat4 uMvp;
 uniform mat4 uModel;
+uniform float uOutline;
 out vec3 vColor;
 out vec3 vNormal;
 out vec3 vWorld;
 void main() {
-    vec4 world = uModel * vec4(aPos, 1.0);
+    // outline pass: push the surface out along its normal (an "inverted hull")
+    vec3 p = aPos + aNormal * uOutline;
+    vec4 world = uModel * vec4(p, 1.0);
     vNormal = mat3(uModel) * aNormal;
     vColor = aColor;
     vWorld = world.xyz;
-    gl_Position = uMvp * vec4(aPos, 1.0);
+    gl_Position = uMvp * vec4(p, 1.0);
 }
 """
 
@@ -149,11 +155,16 @@ void main() {
     light = mix(light, 1.0, uEmissive);
     vec3 c = vColor * uMul * light;
     if (uShine > 0.0) {
-        // glossy paint: a sun highlight plus a soft sky reflection on upward faces
+        // cartoon gloss: banded light, a crisp sun highlight and a sky/ground reflection
+        float diff = max(dot(n, sun), 0.0);
+        float band = 0.62 + 0.28 * smoothstep(0.25, 0.32, diff) + 0.12 * smoothstep(0.7, 0.76, diff);
+        c = vColor * uMul * mix(light, band, 0.75 * uShine);
         vec3 v = normalize(uCam - vWorld);
-        float spec = pow(max(dot(reflect(-sun, n), v), 0.0), 28.0);
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(n.y, 0.0);
-        c += uShine * (spec * 0.55 + rim * 0.25) * vec3(1.0);
+        float spec = smoothstep(0.82, 0.9, pow(max(dot(reflect(-sun, n), v), 0.0), 18.0));
+        float fres = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+        vec3 env = mix(vec3(0.35, 0.45, 0.35), vec3(0.75, 0.88, 1.0), n.y * 0.5 + 0.5);
+        c = mix(c, env, fres * 0.35 * uShine);
+        c += uShine * spec * 0.6;
     }
     c = mix(c, vec3(1.0), uTint);
     // fog per pixel: roads are single long triangles, so per-vertex fog would smear

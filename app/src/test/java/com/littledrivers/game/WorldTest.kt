@@ -109,6 +109,57 @@ class WorldTest {
         }
     }
 
+    /**
+     * Records the engine while a car pulls away at full throttle on an open road,
+     * changing up through the gears, then lifts off and coasts: the same path as in the game.
+     */
+    private fun driveRecording(kind: EngineSound): ShortArray {
+        val rate = 22050
+        val world = World()
+        val car = Car(); car.z = -40f
+        val input = GameInput()
+        val gearbox = Gearbox()
+        val model = EngineModel(kind, rate)
+        val seconds = 11f
+        val frame = 1f / 60f
+        val perFrame = (rate * frame).toInt()
+        val out = ShortArray((seconds / frame).toInt() * perFrame)
+        val buf = FloatArray(perFrame)
+        var o = 0
+        var t = 0f
+        while (o + perFrame <= out.size) {
+            input.throttle = if (t in 1f..8f) 1f else 0f
+            car.update(frame, input, world)
+            gearbox.update(frame, car.speed, Car.MAX_SPEED, input.throttle, car.reversing, car.braking)
+            car.accelScale = gearbox.accelFactor
+            model.targetRpm01 = gearbox.rpm; model.targetLoad = gearbox.load; model.targetVolume = 0.9f
+            model.render(buf, perFrame)
+            for (i in 0 until perFrame) out[o + i] = (buf[i].coerceIn(-1f, 1f) * 32000f).toInt().toShort()
+            o += perFrame; t += frame
+        }
+        return out
+    }
+
+    /** The gearbox changes up as the car speeds up, and the revs dip at each change. */
+    @Test
+    fun gearboxShiftsUpWithRevDips() {
+        val world = World()
+        val car = Car(); car.z = -40f
+        val input = GameInput(); input.throttle = 1f
+        val gb = Gearbox()
+        var shifts = 0; var last = 0; var dipSeen = false; var prevRpm = 0f
+        repeat(60 * 7) {
+            car.update(1f / 60f, input, world)
+            gb.update(1f / 60f, car.speed, Car.MAX_SPEED, input.throttle, car.reversing, car.braking)
+            car.accelScale = gb.accelFactor
+            if (gb.gear != last) { shifts++; last = gb.gear }
+            if (gb.shifting && gb.rpm < prevRpm - 0.005f) dipSeen = true
+            prevRpm = gb.rpm
+        }
+        assertTrue("expected several gear changes, got $shifts", shifts >= 3)
+        assertTrue(dipSeen)
+    }
+
     /** Dumps meshes for the offline preview renderer (only when PREVIEW_DIR is set). */
     @Test
     fun dumpMeshes() {
@@ -119,7 +170,7 @@ class WorldTest {
         dump("world", world.staticMesh.toArray())
         dump("car", CarModel.buildBody(CarShape.CLASSIC, Rgb.hex(0xE63946)))
         dump("wheel", CarModel.buildWheel(CarShape.CLASSIC))
-        for (e in EngineSound.entries) File(dir, "engine_${e.name.lowercase()}.wav").writeBytes(Synth.wav(Synth.engine(e)))
+        for (e in EngineSound.entries) File(dir, "engine_${e.name.lowercase()}.wav").writeBytes(Synth.wav(driveRecording(e)))
         for ((n, pcm) in listOf("squeal" to Synth.brakeSqueal(), "reverse" to Synth.reverseBeep()))
             File(dir, "$n.wav").writeBytes(Synth.wav(pcm))
         for (shape in CarShape.entries) {

@@ -49,6 +49,7 @@ object CarModel {
         val m = MeshBuilder()
         val sill = Rgb.hex(0x3A3D4A)
         val stripe = Rgb.hex(0xFFFFFF)
+        val chromeTrim = Rgb.hex(0xE8EDF2)
 
         // ---- lower body: rounded box lofted along Z
         val rows = 72; val cols = 36
@@ -84,10 +85,13 @@ object CarModel {
                 val lower = p[1] < yc[i] && q[1] < body[i + 1].let { yc[i + 1] }
                 val nearBottom = lower && (p[1] - archEdge(i)) < 0.1f
                 val topFace = p[1] > yc[i] + 0.2f
+                val beltLine = abs(y - (bodyTop(s, z) - 0.16f)) < 0.025f && abs(p[0]) > s.halfW * 0.8f
                 when {
                     nearBottom && abs(p[0]) > s.halfW * 0.6f -> sill
                     s.stripe && topFace && abs(p[0]) < 0.16f && abs(q[0]) < 0.16f -> stripe
-                    else -> paint
+                    beltLine -> chromeTrim
+                    // deeper colour low down, brighter on top: looks rounder and glossier
+                    else -> paint.shade(0.78f + 0.3f * ((y - s.bottom) / (s.top - s.bottom)).coerceIn(0f, 1f))
                 }
             })
 
@@ -110,7 +114,8 @@ object CarModel {
                 floatArrayOf(w * se(cos(th), 3.5), base[i] + cabinH * p * hs, z)
             }
         }
-        val glass = Rgb.hex(0x9FD3F5)
+        val glass = Rgb.hex(0x1D3557)
+        val glassHi = Rgb.hex(0x4F86B0)
         val bPillar = cz0 + (cz1 - cz0) * 0.47f
         m.smoothGrid(cabin, false,
             inside = { i, _ -> floatArrayOf(0f, base[i], czs[i].coerceIn(cz0 + 0.5f, cz1 - 0.6f)) },
@@ -125,6 +130,7 @@ object CarModel {
                     h < 0.1f -> paint                                 // belt line
                     sideFace && abs(z - bPillar) < 0.07f -> paint       // B pillar
                     sideFace && z < cz0 + 0.33f -> paint               // C pillar
+                    h > 0.6f -> glassHi   // sky reflection on the upper glass
                     else -> glass
                 }
             })
@@ -205,7 +211,7 @@ object CarModel {
         val wall = Rgb.hex(0x33363F)
         val seg = 24; val prof = 14
         val k = s.wheelR / 0.56f
-        val rc = 0.44f * k; val hr = 0.12f * k; val hw = 0.2f * (0.5f + 0.5f * k)
+        val rc = 0.43f * k; val hr = 0.13f * k; val hw = 0.26f * (0.5f + 0.5f * k)
         // torus with a rounded-square cross-section
         val pts = Array(seg + 1) { i ->
             val a = 2 * PI * i / seg
@@ -219,19 +225,28 @@ object CarModel {
         m.smoothGrid(pts, true,
             inside = { i, _ -> val a = 2 * PI * i / seg; floatArrayOf(0f, rc * cos(a).toFloat(), rc * sin(a).toFloat()) },
             colorAt = { i, j -> if (abs(pts[i][j][0]) > hw * 0.8f) wall else if (i % 4 < 2) tyre else tyre.shade(1.15f) })
-        // hubs: sectors alternate so the spin is visible
-        val silver = Rgb.hex(0xE5E9EF)
-        val spoke = Rgb.hex(0x9AA3AF)
+        // rims: chrome with five dark gaps between spokes, and a coloured centre cap
+        val chrome = Rgb.hex(0xEEF2F6)
+        val gap = Rgb.hex(0x3A3F4B)
+        val rimR = rc - hr * 0.55f
         for (side in floatArrayOf(-1f, 1f)) {
-            val x = side * (hw * 0.85f)
-            for (i in 0 until seg) {
-                val a0 = 2 * PI * i / seg; val a1 = 2 * PI * (i + 1) / seg
-                val r = rc - hr * 0.6f
-                val col = if ((i / 2) % 2 == 0) silver else spoke
-                m.tri(x, 0f, 0f, x, r * cos(a0).toFloat(), r * sin(a0).toFloat(), x, r * cos(a1).toFloat(), r * sin(a1).toFloat(),
-                    col, x - side, 0f, 0f)
+            val x = side * (hw * 0.82f)
+            val n = 40
+            for (i in 0 until n) {
+                val a0 = 2 * PI * i / n; val a1 = 2 * PI * (i + 1) / n
+                val inGap = ((i * 5) / n.toFloat() + 0.1f) % 1f < 0.38f
+                // outer chrome ring
+                m.tri(x, rimR * cos(a0).toFloat(), rimR * sin(a0).toFloat(), x, rimR * cos(a1).toFloat(), rimR * sin(a1).toFloat(),
+                    x, rimR * 0.82f * cos(a1).toFloat(), rimR * 0.82f * sin(a1).toFloat(), chrome, x - side, 0f, 0f)
+                m.tri(x, rimR * cos(a0).toFloat(), rimR * sin(a0).toFloat(), x, rimR * 0.82f * cos(a1).toFloat(), rimR * 0.82f * sin(a1).toFloat(),
+                    x, rimR * 0.82f * cos(a0).toFloat(), rimR * 0.82f * sin(a0).toFloat(), chrome, x - side, 0f, 0f)
+                // spokes / gaps
+                val c = if (inGap) gap else chrome
+                val xi = x + side * 0.01f
+                m.tri(xi, 0f, 0f, xi, rimR * 0.82f * cos(a0).toFloat(), rimR * 0.82f * sin(a0).toFloat(),
+                    xi, rimR * 0.82f * cos(a1).toFloat(), rimR * 0.82f * sin(a1).toFloat(), c, xi - side, 0f, 0f)
             }
-            m.smoothBall(x, 0f, 0f, 0.06f, 0.11f * k, 0.11f * k, 10, 6, Rgb.hex(0xE63946))
+            m.smoothBall(x + side * 0.02f, 0f, 0f, 0.05f, 0.1f * k, 0.1f * k, 12, 6, Rgb.hex(0xE63946))
         }
         return m.toArray()
     }

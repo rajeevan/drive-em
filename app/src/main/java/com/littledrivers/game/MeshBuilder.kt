@@ -23,7 +23,30 @@ class MeshBuilder {
 
     val vertexCount get() = size / FLOATS_PER_VERTEX
 
-    fun toArray(): FloatArray = data.copyOf(size)
+    /**
+     * Returns the vertices with every triangle wound counter-clockwise when seen
+     * from the side its normals point to. Consistent winding lets the renderer
+     * cull faces, which the cartoon outline pass needs.
+     */
+    fun toArray(): FloatArray {
+        val d = data.copyOf(size)
+        val f = FLOATS_PER_VERTEX
+        var t = 0
+        while (t + 3 * f <= d.size) {
+            val ax = d[t]; val ay = d[t + 1]; val az = d[t + 2]
+            val ux = d[t + f] - ax; val uy = d[t + f + 1] - ay; val uz = d[t + f + 2] - az
+            val vx = d[t + 2 * f] - ax; val vy = d[t + 2 * f + 1] - ay; val vz = d[t + 2 * f + 2] - az
+            val gx = uy * vz - uz * vy; val gy = uz * vx - ux * vz; val gz = ux * vy - uy * vx
+            val nx = d[t + 3] + d[t + f + 3] + d[t + 2 * f + 3]
+            val ny = d[t + 4] + d[t + f + 4] + d[t + 2 * f + 4]
+            val nz = d[t + 5] + d[t + f + 5] + d[t + 2 * f + 5]
+            if (gx * nx + gy * ny + gz * nz < 0f) { // swap the 2nd and 3rd vertex
+                for (k in 0 until f) { val tmp = d[t + f + k]; d[t + f + k] = d[t + 2 * f + k]; d[t + 2 * f + k] = tmp }
+            }
+            t += 3 * f
+        }
+        return d
+    }
 
     private fun ensure(extra: Int) {
         if (size + extra > data.size) data = data.copyOf(maxOf(data.size * 2, size + extra))

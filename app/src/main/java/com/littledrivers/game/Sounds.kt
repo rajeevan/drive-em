@@ -35,11 +35,23 @@ class Sounds(context: Context, private val settings: Settings) {
     private val boing = load("boing", Synth.boing())
     private val ding = load("ding", Synth.ding())
     private val jingle = load("jingle", Synth.jingle())
-    private val engines = EngineSound.entries.associateWith { load("engine_${it.name.lowercase()}", Synth.engine(it)) }
-    private var engineSoundPlaying: EngineSound? = null
+    private val enginePlayer = EnginePlayer(settings)
     private val squeal = load("squeal", Synth.brakeSqueal())
+    private val whoosh = load("whoosh", Synth.whoosh())
+    private val heartPop = load("heart", Synth.heartBurst())
+    private val balloonPop = load("pop", Synth.balloonPop())
+    private val splash = load("splash", Synth.splash())
+    private val wash = load("wash", Synth.wash())
+    private val wheee = load("wheee", Synth.slideWhistle())
+    private val thud = load("thud", Synth.landThud())
+    private val cluck = load("cluck", Synth.cluck())
+    private val siren = load("siren", Synth.siren())
+    private val caughtTune = load("caught", Synth.caughtFanfare())
+    private val music = Zone.entries.associateWith { load("music_${it.name.lowercase()}", Music.render(it)) }
+    private var musicStream = 0
+    private var musicZone: Zone? = null
+    private var musicLevel = 0f
     private val reverseBeep = load("reverse", Synth.reverseBeep())
-    private var engineStream = 0
     private val horns = intArrayOf(beep, quack, moo, trumpet)
     private var lastHorn = -1
 
@@ -73,36 +85,46 @@ class Sounds(context: Context, private val settings: Settings) {
         if (v > 0.001f) pool.play(id, v, v, priority, 0, rate)
     }
 
+    fun boost() = fx(whoosh, 0.9f, 2, 1f)
+    fun heart() = fx(heartPop, 1f, 2, 0.95f + rnd.nextFloat() * 0.1f)
+    fun balloon() = fx(balloonPop, 0.9f, 2, 0.9f + rnd.nextFloat() * 0.25f)
+    fun paint() = fx(splash, 0.9f, 2, 0.9f + rnd.nextFloat() * 0.2f)
+    fun carWash() = fx(wash, 0.9f, 2, 1f)
+    fun wheee() = fx(wheee, 0.9f, 2, 1f)
+    fun land() = fx(thud, 0.8f, 1, 1f)
+    fun duck() = fx(quack, 0.7f, 1, 1.1f + rnd.nextFloat() * 0.2f)
+    fun chicken() = fx(cluck, 0.7f, 1, 0.95f + rnd.nextFloat() * 0.15f)
+    fun siren() = fx(siren, 0.8f, 3, 1f)
+    fun caught() = fx(caughtTune, 1f, 3, 1f)
+
+    /** Starts (or switches to) the tune for a zone. Called often; cheap when nothing changes. */
+    fun music(zone: Zone) {
+        val level = 0.5f * settings.musicVolume
+        if (zone != musicZone || musicStream == 0) {
+            if (musicStream != 0) pool.stop(musicStream)
+            musicStream = pool.play(music.getValue(zone), level, level, 0, -1, 1f)
+            if (musicStream != 0) { musicZone = zone; musicLevel = level }
+        } else if (level != musicLevel) {
+            pool.setVolume(musicStream, level, level); musicLevel = level
+        }
+    }
+
     fun brakeSqueal() { fx(squeal, 0.55f, 1, 0.95f + rnd.nextFloat() * 0.1f) }
     fun reverseBeep() { fx(reverseBeep, 0.45f, 1, 1f) }
 
-    /**
-     * Engine note. rpm01: 0 = idle .. 1 = red line; load01 makes it a bit louder
-     * when accelerating. SoundPool rate is limited to 0.5..2.
-     */
+    /** Engine: rpm01 0 = idle .. 1 = red line; load01 = how hard the throttle is pressed. */
     fun engine(rpm01: Float, load01: Float) {
-        val want = settings.engineSound
-        if (engineStream != 0 && engineSoundPlaying != want) {
-            pool.stop(engineStream)
-            engineStream = 0
-        }
-        if (engineStream == 0) {
-            engineStream = pool.play(engines.getValue(want), 0f, 0f, 0, -1, 0.75f)
-            if (engineStream == 0) return
-            engineSoundPlaying = want
-        }
-        pool.setRate(engineStream, (0.75f + rpm01 * 1.1f).coerceIn(0.5f, 2f))
-        val v = (0.22f + rpm01 * 0.12f + load01 * 0.1f) * 1.6f * settings.engineVolume
-        pool.setVolume(engineStream, v.coerceAtMost(1f), v.coerceAtMost(1f))
+        enginePlayer.set(rpm01, load01, 0.9f * settings.engineVolume)
     }
 
     fun pause() {
-        if (engineStream != 0) pool.stop(engineStream)
-        engineStream = 0
+        enginePlayer.stop()
+        if (musicStream != 0) pool.stop(musicStream)
+        musicStream = 0
         pool.autoPause()
     }
-    fun resume() { pool.autoResume() }
-    fun release() { pool.release() }
+    fun resume() { pool.autoResume(); enginePlayer.start() }
+    fun release() { enginePlayer.stop(); pool.release() }
 }
 
 /** Tiny sound synthesiser. All output is 22.05 kHz mono 16-bit. */
@@ -134,47 +156,57 @@ object Synth {
         else -> 1f
     }
 
+    /** Car horn: two detuned buzzy notes through the horn's resonances, "honk honk". */
     fun beepBeep(): ShortArray {
-        val out = buf(0.55f)
+        val out = buf(0.62f)
         var p1 = 0.0; var p2 = 0.0
+        val r1 = Biquad.bandPass(RATE, 900.0, 2.0); val r2 = Biquad.bandPass(RATE, 2300.0, 3.0); val lp = Biquad.lowPass(RATE, 4000.0)
         for (i in out.indices) {
             val t = i / RATE.toFloat()
-            val on = (t < 0.2f) || (t > 0.28f && t < 0.5f)
-            val local = if (t < 0.2f) t else t - 0.28f
-            p1 += 415.0 / RATE; p2 += 523.0 / RATE
-            out[i] = if (on) (square(p1) + square(p2)) * 0.5f * env(local, 0.2f, 0.01f, 0.03f) else 0f
+            val first = t < 0.24f
+            val local = if (first) t else t - 0.33f
+            val on = first || (local in 0f..0.27f)
+            p1 += 392.0 / RATE; p2 += 494.0 / RATE
+            val x = if (on) (saw(p1) + saw(p2)) * env(local, if (first) 0.24f else 0.27f, 0.015f, 0.04f) else 0f
+            out[i] = lp.process(r1.process(x) * 1.0f + r2.process(x) * 0.6f + x * 0.15f)
         }
-        return toPcm(lowPass(out, 0.35f))
+        return toPcm(out, 0.8f)
     }
 
+    /** Duck quack: a nasal buzz gliding down, shaped by two formants. */
     fun quack(): ShortArray {
-        val out = buf(0.5f)
+        val out = buf(0.62f)
         var p = 0.0
+        val f1 = Biquad.bandPass(RATE, 1100.0, 4.0); val f2 = Biquad.bandPass(RATE, 2600.0, 5.0)
         for (i in out.indices) {
             val t = i / RATE.toFloat()
-            val q = if (t < 0.22f) t else t - 0.25f
-            if (q < 0f || q > 0.22f) { out[i] = 0f; continue }
-            val f = 520.0 - 260.0 * (q / 0.22f)
-            p += f / RATE
-            // nasal: saw plus its octave, through a bright filter
-            out[i] = (saw(p) * 0.7f + square(p * 2) * 0.3f) * env(q, 0.22f, 0.01f, 0.06f)
+            val q = if (t < 0.25f) t else t - 0.32f
+            val x = if (q < 0f || q > 0.25f) 0f else {
+                p += (310.0 - 90.0 * (q / 0.25f)) / RATE
+                saw(p) * env(q, 0.25f, 0.008f, 0.08f)
+            }
+            out[i] = f1.process(x) + f2.process(x) * 0.7f + x * 0.1f
         }
-        return toPcm(lowPass(out, 0.55f))
+        return toPcm(out, 0.8f)
     }
 
+    /** Cow moo: low buzz with a formant opening from "mmm" to "ooo". */
     fun moo(): ShortArray {
-        val len = 1.1f
+        val len = 1.3f
         val out = buf(len)
         var p = 0.0
+        var lp = 0f
         for (i in out.indices) {
             val t = i / RATE.toFloat()
-            val f = 120.0 + 35.0 * sin(PI * (t / len)) + 3.0 * sin(2 * PI * 5.5 * t)
+            val f = 105.0 + 25.0 * sin(PI * (t / len)) + 2.5 * sin(2 * PI * 5.0 * t)
             p += f / RATE
-            out[i] = saw(p) * env(t, len, 0.15f, 0.3f)
+            val x = saw(p) * env(t, len, 0.2f, 0.35f)
+            // the mouth opens: a one-pole low-pass whose cutoff sweeps up then down
+            val open = (0.03f + 0.09f * sin(PI * minOf(1.0, t / (len * 0.8)).toDouble()).toFloat())
+            lp += open * (x - lp)
+            out[i] = lp
         }
-        // heavy low-pass + a little "mmm -> ooo" opening
-        val soft = lowPass(out, 0.08f)
-        return toPcm(soft)
+        return toPcm(out, 0.85f)
     }
 
     fun trumpet(): ShortArray {
@@ -208,21 +240,21 @@ object Synth {
         return toPcm(out)
     }
 
+    /** Star pickup: a sparkly little chime (bell-like, slightly inharmonic partials). */
     fun ding(): ShortArray {
-        val notes = floatArrayOf(1046.5f, 1318.5f, 1568f)  // C6 E6 G6
-        val step = 0.06f
-        val len = 0.6f
+        val notes = floatArrayOf(1318.5f, 1568f, 2093f)  // E6 G6 C7
+        val len = 0.9f
         val out = buf(len)
         for ((n, f) in notes.withIndex()) {
-            val s = n * step
+            val st = n * 0.07f
             for (i in out.indices) {
-                val t = i / RATE.toFloat() - s
+                val t = i / RATE.toFloat() - st
                 if (t < 0f) continue
-                val e = exp(-6f * t)
-                out[i] += (sine(f.toDouble() * t) + 0.3f * sine(f * 2.0 * t)) * e
+                val e = exp(-5f * t)
+                out[i] += (sine(f * 1.0 * t) + 0.4f * sine(f * 2.76 * t) * exp(-9f * t) + 0.2f * sine(f * 5.4 * t) * exp(-14f * t)) * e
             }
         }
-        return toPcm(out, 0.7f)
+        return toPcm(out, 0.65f)
     }
 
     fun jingle(): ShortArray {
@@ -243,80 +275,161 @@ object Synth {
         return toPcm(lowPass(out, 0.5f), 0.7f)
     }
 
-    fun engine(kind: EngineSound): ShortArray = when (kind) {
-        EngineSound.FAMILY -> pulseEngine(pulses = 30, f1 = 95.0, f2 = 190.0, f3 = 47.0, decay = 55f, noise = 0.6f, lumpy = 0.4f, seed = 3)
-        EngineSound.SPORTS -> pulseEngine(pulses = 40, f1 = 70.0, f2 = 140.0, f3 = 35.0, decay = 38f, noise = 0.45f, lumpy = 0.9f, seed = 8)
-        EngineSound.TRUCK -> pulseEngine(pulses = 20, f1 = 60.0, f2 = 230.0, f3 = 30.0, decay = 30f, noise = 1.1f, lumpy = 0.5f, seed = 11)
-        EngineSound.ELECTRIC -> electricLoop()
-        EngineSound.PUTT -> puttLoop()
+    private fun noise(r: Random) = r.nextFloat() * 2f - 1f
+
+    /** Rushing air for the speed booster. */
+    fun whoosh(): ShortArray {
+        val len = 0.9f; val out = buf(len); val r = Random(21)
+        var bpF = 400.0
+        var bp = Biquad.bandPass(RATE, bpF, 1.2)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            if (i % 256 == 0) { bpF = 300.0 + 2200.0 * (t / len); bp = Biquad.bandPass(RATE, bpF, 1.5) }
+            out[i] = bp.process(noise(r)) * sin(PI * t / len).toFloat()
+        }
+        return toPcm(out, 0.8f)
     }
 
-    /**
-     * One second loop of a piston engine at idle: a train of firing pulses (each a
-     * short, damped low "thump" through body resonances) with per-pulse variation
-     * ("lumpy" makes a V8-style burble), some intake/exhaust hiss, and heavy
-     * low-pass filtering. The ends are cross-faded so it loops without a click.
-     * In the game the playback rate rises with rpm, moving the firing rate and
-     * resonances together like a real engine revving.
-     */
-    private fun pulseEngine(pulses: Int, f1: Double, f2: Double, f3: Double, decay: Float, noise: Float, lumpy: Float, seed: Long): ShortArray {
-        val out = buf(1f)
-        val n = out.size
-        val per = n / pulses
-        val rnd = Random(seed)
-        val amp = FloatArray(pulses) { 1f - lumpy * 0.5f + rnd.nextFloat() * lumpy }
-        for (k in 0 until pulses) {
-            val start = k * per
-            for (i in 0 until per * 2) { // pulses overlap their neighbour a little
-                val idx = (start + i) % n
-                val t = i / RATE.toFloat()
-                val e = exp(-t * decay)
-                val v = (sin(2 * PI * f1 * t).toFloat() * 0.7f +
-                        sin(2 * PI * f2 * t).toFloat() * 0.35f +
-                        sin(2 * PI * f3 * t).toFloat() * 0.6f) * e * amp[k]
-                out[idx] += v
+    /** A soft pop followed by a magical upward sparkle. */
+    fun heartBurst(): ShortArray {
+        val len = 1.2f; val out = buf(len); val r = Random(4)
+        for (i in 0 until (0.05f * RATE).toInt()) out[i] += noise(r) * exp(-i / (RATE * 0.01f)) * 0.8f
+        val notes = floatArrayOf(784f, 988f, 1175f, 1568f, 1976f, 2349f) // G major sparkle
+        for ((n, f) in notes.withIndex()) {
+            val st = 0.04f + n * 0.06f
+            for (i in out.indices) {
+                val t = i / RATE.toFloat() - st
+                if (t < 0f) continue
+                out[i] += (sine(f.toDouble() * t) + 0.3f * sine(f * 2.0 * t)) * exp(-6f * t) * 0.6f
             }
         }
-        val hiss = FloatArray(n) { rnd.nextFloat() * 2f - 1f }
-        lowPass(hiss, 0.05f)
-        for (i in 0 until n) out[i] += hiss[i] * noise
-        return loopable(out, 0.18f, 0.75f)
+        return toPcm(out, 0.75f)
     }
 
-    /** Smooth electric-motor whine (two harmonics with a gentle wobble). */
-    private fun electricLoop(): ShortArray {
-        val out = buf(1f)
+    fun balloonPop(): ShortArray {
+        val len = 0.25f; val out = buf(len); val r = Random(9)
+        val lp = Biquad.lowPass(RATE, 3500.0)
         for (i in out.indices) {
-            val t = i / RATE.toDouble()
-            // whole cycles per second, so the loop is seamless
-            out[i] = sine(180.0 * t) * 0.6f + sine(360.0 * t) * 0.25f + sine(540.0 * t) * 0.1f * (0.7f + 0.3f * sine(3.0 * t))
+            val t = i / RATE.toFloat()
+            out[i] = lp.process(noise(r)) * exp(-t * 40f) + sine(180.0 * t) * exp(-t * 30f) * 0.5f
         }
-        return toPcm(out, 0.5f)
+        return toPcm(out, 0.9f)
     }
 
-    /** The original toy "putt-putt" engine (sounds like a little boat). */
-    private fun puttLoop(): ShortArray {
-        val out = buf(1f)
+    /** Wet splat for paint puddles. */
+    fun splash(): ShortArray {
+        val len = 0.6f; val out = buf(len); val r = Random(13)
+        val bp = Biquad.bandPass(RATE, 1400.0, 1.0)
         for (i in out.indices) {
-            val t = i / RATE.toFloat().toDouble()
-            val putt = 0.6f + 0.4f * sine(25.0 * t)
-            out[i] = (saw(50.0 * t) * 0.6f + square(100.0 * t) * 0.15f) * putt
+            val t = i / RATE.toFloat()
+            val e = exp(-t * 7f) * (if (t < 0.01f) t / 0.01f else 1f)
+            out[i] = bp.process(noise(r)) * e
+            // a few bubbly blips
+            for (k in 0 until 3) {
+                val bt = t - 0.1f - k * 0.08f
+                if (bt > 0f) out[i] += sine((500.0 + k * 230.0) * bt * (1 + bt * 4)) * exp(-bt * 30f) * 0.4f
+            }
         }
-        return toPcm(lowPass(out, 0.12f), 0.6f)
+        return toPcm(out, 0.8f)
     }
 
-    /** Cross-fades the ends, removes DC and low-passes, so a buffer loops without clicks. */
-    private fun loopable(out: FloatArray, lp: Float, gain: Float): ShortArray {
-        val n = out.size
-        val fade = 400
-        for (i in 0 until fade) {
-            val w = i / fade.toFloat()
-            out[i] = out[i] * w + out[n - fade + i] * (1f - w)
+    /** Car wash: brushing swishes and bubbles. */
+    fun wash(): ShortArray {
+        val len = 1.6f; val out = buf(len); val r = Random(17)
+        val bp = Biquad.bandPass(RATE, 2500.0, 0.8)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            val swish = 0.5f + 0.5f * sin(2 * PI * 3.0 * t).toFloat()
+            out[i] = bp.process(noise(r)) * swish * env(t, len, 0.05f, 0.3f) * 0.6f
         }
-        val trimmed = out.copyOf(n - fade)
-        val mean = trimmed.average().toFloat()
-        for (i in trimmed.indices) trimmed[i] -= mean
-        return toPcm(lowPass(trimmed, lp), gain)
+        for (k in 0 until 14) { // bubbles
+            val st = r.nextFloat() * (len - 0.2f); val f = 600.0 + r.nextFloat() * 900.0
+            for (i in 0 until (0.08f * RATE).toInt()) {
+                val idx = (st * RATE).toInt() + i
+                if (idx >= out.size) break
+                val t = i / RATE.toDouble()
+                out[idx] += sine(f * t * (1 + t * 8)) * exp(-t.toFloat() * 40f) * 0.5f
+            }
+        }
+        return toPcm(out, 0.8f)
+    }
+
+    /** Slide whistle going up: "wheeeee!" */
+    fun slideWhistle(): ShortArray {
+        val len = 0.9f; val out = buf(len)
+        var p = 0.0
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            val f = 500.0 + 1300.0 * (t / len).toDouble().let { it * it } + 15.0 * sin(2 * PI * 7.0 * t)
+            p += f / RATE
+            out[i] = (sine(p) + 0.15f * sine(2 * p)) * env(t, len, 0.03f, 0.15f)
+        }
+        return toPcm(out, 0.7f)
+    }
+
+    fun landThud(): ShortArray {
+        val len = 0.4f; val out = buf(len); val r = Random(23)
+        val lp = Biquad.lowPass(RATE, 600.0)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            out[i] = sine((90.0 - 40.0 * t) * t) * exp(-t * 12f) + lp.process(noise(r)) * exp(-t * 25f) * 0.8f
+        }
+        return toPcm(out, 0.9f)
+    }
+
+    /** "Buk-buk-bukaak!" */
+    fun cluck(): ShortArray {
+        val len = 0.75f; val out = buf(len)
+        val f1 = Biquad.bandPass(RATE, 1300.0, 3.0); val f2 = Biquad.bandPass(RATE, 2800.0, 4.0)
+        val starts = floatArrayOf(0f, 0.14f, 0.3f); val lens = floatArrayOf(0.07f, 0.07f, 0.3f)
+        var p = 0.0
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            var x = 0f
+            for (k in starts.indices) {
+                val lt = t - starts[k]
+                if (lt in 0f..lens[k]) {
+                    val f = if (k == 2) 700.0 + 500.0 * (lt / lens[k]) * (1 - lt / lens[k]) * 4 else 520.0
+                    p += f / RATE
+                    x = saw(p) * env(lt, lens[k], 0.005f, 0.03f)
+                }
+            }
+            out[i] = f1.process(x) + f2.process(x) * 0.6f
+        }
+        return toPcm(out, 0.8f)
+    }
+
+    /** Short "wee-woo wee-woo" police siren. */
+    fun siren(): ShortArray {
+        val len = 2.0f; val out = buf(len)
+        var p = 0.0
+        val bp = Biquad.bandPass(RATE, 1200.0, 1.2)
+        for (i in out.indices) {
+            val t = i / RATE.toFloat()
+            val hi = ((t * 2f).toInt() % 2 == 0)
+            val f = if (hi) 960.0 else 720.0
+            p += f / RATE
+            val x = (sine(p) * 0.7f + saw(p) * 0.3f) * env(t, len, 0.02f, 0.15f)
+            out[i] = bp.process(x) * 0.6f + x * 0.4f
+        }
+        return toPcm(out, 0.75f)
+    }
+
+    fun caughtFanfare(): ShortArray {
+        val notes = floatArrayOf(523f, 523f, 523f, 659f, 784f, 659f, 784f, 1046f)
+        val lens = floatArrayOf(0.1f, 0.1f, 0.1f, 0.2f, 0.15f, 0.1f, 0.15f, 0.6f)
+        val out = buf(lens.sum() + 0.4f)
+        var st = 0f
+        for ((n, f) in notes.withIndex()) {
+            for (i in out.indices) {
+                val t = i / RATE.toFloat() - st
+                if (t < 0f || t > lens[n] + 0.3f) continue
+                val e = exp(-4f * t) * minOf(1f, t / 0.01f)
+                out[i] += (saw(f.toDouble() * t) * 0.35f + sine(f.toDouble() * t)) * e
+            }
+            st += lens[n]
+        }
+        return toPcm(lowPass(out, 0.4f), 0.75f)
     }
 
     /** Short rubbery tyre squeak. */

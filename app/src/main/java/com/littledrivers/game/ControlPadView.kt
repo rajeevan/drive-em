@@ -11,6 +11,7 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -41,6 +42,10 @@ class ControlPadView(
     private val horn = Button()
     private val gear = Button()
     private var laidOutRight: Boolean? = null
+    private var barX = 0f
+    private var barW = 0f
+    private var barTop = 0f
+    private var barBottom = 0f
 
     /** Set by the activity: opens the settings screen. */
     var onSettings: (() -> Unit)? = null
@@ -68,7 +73,12 @@ class ControlPadView(
         dialR = 20f * u
         dialX = if (right) w - 7f * u - dialR else 7f * u + dialR
         dialY = h - 7f * u - dialR
-        horn.apply { r = 9f * u; cx = if (right) 8f * u + r else w - 8f * u - r; cy = h - 9f * u - r }
+        // the other side: a vertical speed bar at the edge with the gear under it, horn next to it
+        barW = 7f * u
+        barX = if (right) 6f * u else w - 6f * u - barW
+        barTop = 26f * u
+        barBottom = h - 24f * u
+        horn.apply { r = 9f * u; cx = if (right) barX + barW + 6f * u + r else barX - 6f * u - r; cy = h - 9f * u - r }
         // gear icon: top middle, small, away from the driving controls
         gear.apply { r = 5f * u; cx = w / 2f; cy = 4f * u + r }
     }
@@ -127,13 +137,15 @@ class ControlPadView(
         val power = ((mag - DEAD_ZONE) / (1f - DEAD_ZONE)).coerceIn(0f, 1f)
         // angle from straight up, clockwise, in degrees (-180..180)
         val ang = Math.toDegrees(kotlin.math.atan2(dx.toDouble(), -dy.toDouble())).toFloat()
-        val sideways = kotlin.math.sin(Math.toRadians(ang.toDouble())).toFloat()
+        val side = kotlin.math.sin(Math.toRadians(ang.toDouble())).toFloat()
+        // gentle near the centre line, full lock only when pointing well to the side
+        val sideways = kotlin.math.sign(side) * kotlin.math.abs(side).pow(1.6f)
         if (kotlin.math.abs(ang) <= 125f) {
             input.throttle = power.coerceAtLeast(0.35f)
-            input.steer = (sideways * 1.5f).coerceIn(-1f, 1f)
+            input.steer = sideways.coerceIn(-1f, 1f)
         } else {
             input.throttle = -power.coerceAtLeast(0.35f)
-            input.steer = (sideways * 1.5f).coerceIn(-1f, 1f)
+            input.steer = sideways.coerceIn(-1f, 1f)
         }
     }
 
@@ -141,6 +153,7 @@ class ControlPadView(
     override fun onDraw(canvas: Canvas) {
         if (laidOutRight != settings.padOnRight) layoutControls()
         drawGear(canvas)
+        drawSpeedBar(canvas)
         drawPad(canvas)
         drawStarCounter(canvas)
         drawMiniMap(canvas)
@@ -201,6 +214,45 @@ class ControlPadView(
         c.drawPath(path, fill)
         fill.color = 0xFFE63946.toInt()
         c.drawCircle(horn.cx - s * 0.5f, hy, s * 0.25f, fill)
+    }
+
+    /** Vertical speed bar (green, yellow, red as it fills; rainbow-ish when boosting) with the gear below. */
+    private fun drawSpeedBar(c: Canvas) {
+        val u = min(width, height) / 100f
+        rect.set(barX, barTop, barX + barW, barBottom)
+        fill.color = Color.BLACK; fill.alpha = 80
+        c.drawRoundRect(rect, barW / 2f, barW / 2f, fill)
+        val shown = (state.speed01 / (if (state.boosting) 1.6f else 1f)).coerceIn(0f, 1f)
+        val inset = barW * 0.15f
+        val top = barBottom - inset - (barBottom - barTop - 2 * inset) * shown
+        rect.set(barX + inset, top, barX + barW - inset, barBottom - inset)
+        fill.color = when {
+            state.boosting -> 0xFF00D4FF.toInt()
+            shown < 0.5f -> 0xFF2DC653.toInt()
+            shown < 0.8f -> 0xFFFFC300.toInt()
+            else -> 0xFFFF4D4D.toInt()
+        }
+        fill.alpha = 255
+        if (shown > 0.01f) c.drawRoundRect(rect, barW / 3f, barW / 3f, fill)
+        stroke.color = Color.WHITE; stroke.alpha = 230; stroke.strokeWidth = 0.5f * u
+        rect.set(barX, barTop, barX + barW, barBottom)
+        c.drawRoundRect(rect, barW / 2f, barW / 2f, stroke)
+        // tick marks
+        stroke.alpha = 120
+        for (k in 1..4) {
+            val y = barBottom - (barBottom - barTop) * k / 5f
+            c.drawLine(barX + barW * 0.2f, y, barX + barW * 0.8f, y, stroke)
+        }
+        stroke.alpha = 255
+        // gear badge
+        val gy = barBottom + 8f * u
+        val gx = barX + barW / 2f
+        fill.color = if (state.gearLabel == "R") 0xFFFF7B00.toInt() else 0xFF2B2D42.toInt(); fill.alpha = 220
+        c.drawCircle(gx, gy, 6f * u, fill)
+        stroke.color = Color.WHITE; stroke.strokeWidth = 0.5f * u
+        c.drawCircle(gx, gy, 6f * u, stroke)
+        text.textSize = 7.5f * u; text.color = Color.WHITE; text.alpha = 255
+        c.drawText(state.gearLabel, gx, gy + 2.7f * u, text)
     }
 
     private fun drawGear(c: Canvas) {
