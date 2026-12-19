@@ -33,6 +33,10 @@ var heart_spots: Array = []
 var balloon_spots: Array = []
 var wanderers: Array = []    # {model, home: Rect2, scale}
 var car_wash := {}
+var lamps: Array = []         # Vector3: where street lamps glow at night
+var houses: Array = []        # {p: Vector2, door: Vector2}: delivery addresses
+var theme_park := {}         # {rect, center, front, entrance, road_point, road_dir}
+var depot := {}              # {p, dir}: where delivery jobs start (town only)
 var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
 
@@ -81,8 +85,8 @@ var _aabb_cache := {}
 ## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
 ## and how far you can see (set before generate()).
 var quality := 1
-const MAPS := ["town", "safari", "jungle"]
-const MAP_TITLES := {"town": "Toy Town", "safari": "Safari Run", "jungle": "Jungle Run"}
+const MAPS := ["town", "seaside", "dunes", "safari", "jungle"]
+const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run"}
 var _parts_cache := {}
 var _scene_cache := {}
 
@@ -90,14 +94,19 @@ func generate(seed_value := 7, which := "town") -> void:
 	rng.seed = seed_value
 	map_id = which if MAPS.has(which) else "town"
 	title = MAP_TITLES[map_id]
-	if map_id != "town":
+	if is_run():
 		RunTrack.new().build(self, map_id)
 		_finish()
 		return
 	_build_ground()
 	_build_roads()
+	if map_id == "seaside":
+		_build_sea()
 	_build_blocks()
-	_build_outer_ring()
+	match map_id:
+		"seaside": _seaside_outer()
+		"dunes": _dunes_outer()
+		_: _build_outer_ring()
 	_build_road_features()
 	_build_pickup_spots()
 	# the hand-made colliders were rough circles: keep only water and the car wash,
@@ -255,15 +264,20 @@ func _build_ground() -> void:
 	g.mesh = pm
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
+	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2}.get(map_id, 0))
 	g.material_override = mat
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(g)
 
 	# rolling hills beyond the fence (visual only; the edge itself is a soft wall)
 	var hill_cols := [Color("6f9a72"), Color("5e8a7a"), Color("86a87e"), Color("74965a")]
+	if map_id == "dunes":
+		hill_cols = [Color("d9bd86"), Color("cfae72"), Color("e3c993"), Color("c9a468")]
 	var n := 44
 	for i in n:
 		var a := i * TAU / n + range_f(-0.05, 0.05)
+		if map_id == "seaside" and cos(a) > 0.3:
+			continue   # the sea is out that way
 		var rr := HALF * 1.45 + range_f(0.0, 40.0)
 		var hill := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -290,6 +304,8 @@ func _build_ground() -> void:
 	var k := 0
 	while t < e:
 		for side in 4:
+			if side == 3 and map_id == "seaside":
+				continue
 			var bm := BoxMesh.new()
 			var mi := MeshInstance3D.new()
 			mi.mesh = bm
@@ -370,6 +386,12 @@ func _build_blocks() -> void:
 			var rect := Rect2(x0, z0, x1 - x0, z1 - z0)
 			var zone := GameData.zone_at(rect.get_center().x, rect.get_center().y)
 			var r := rng.randf()
+			if map_id == "seaside":
+				_seaside_block(rect, ix, iz, r)
+				continue
+			if map_id == "dunes":
+				_dunes_block(rect, ix, iz, r)
+				continue
 			match zone:
 				GameData.Zone.TOWN:
 					if ix == 3 and iz == 3:
@@ -377,7 +399,8 @@ func _build_blocks() -> void:
 					else:
 						_town_block(rect)
 				GameData.Zone.CANDY:
-					if r < 0.4: _candy_park(rect)
+					if ix == 4 and iz == 4: _theme_park(rect)
+					elif r < 0.4: _candy_park(rect)
 					else: _house_block(rect, true)
 				GameData.Zone.SAFARI:
 					_safari_block(rect)
@@ -388,6 +411,174 @@ func _build_blocks() -> void:
 					if ix == 4 and iz == 1: _lagoon(rect)
 					elif r < 0.55: _beach_block(rect)
 					else: _house_block(rect, false)
+
+# ------------------------------------------------------------------ seaside & dunes
+
+## Seaside: the sea along the east side, beaches beside it, beach houses, a
+## harbour lagoon with boats and a little town in the middle.
+func _seaside_block(rect: Rect2, ix: int, iz: int, r: float) -> void:
+	if ix == 5:
+		_beach_block(rect)
+	elif ix == 4 and (iz == 1 or iz == 4):
+		_lagoon(rect)
+	elif ix == 4:
+		_house_block(rect, true)
+	elif (ix == 2 or ix == 3) and (iz == 2 or iz == 3):
+		if r < 0.6:
+			_town_block(rect)
+		else:
+			_palm_park(rect)
+	elif r < 0.45:
+		_house_block(rect, false)
+	elif r < 0.75:
+		_palm_park(rect)
+	else:
+		_beach_block(rect)
+
+func _palm_park(rect: Rect2) -> void:
+	for i in 18:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 3.5):
+			continue
+		_tree(x, z, ["nature/tree_palmTall", "nature/tree_palmBend", "nature/tree_palmDetailedTall", "nature/tree_palmShort"])
+	for i in 20:
+		put(pick(["nature/flower_redA", "nature/flower_yellowA", "nature/flower_purpleA"]),
+			range_f(rect.position.x, rect.end.x), range_f(rect.position.y, rect.end.y), range_f(0, TAU), 6.0)
+
+## The open sea past the last road on the east, running out to the horizon.
+func _build_sea() -> void:
+	var x0: float = ROADS[-1] + ROAD_W * 0.5 + 6.0
+	var sea := Rect2(x0, -HALF - 400.0, 900.0, HALF * 2.0 + 800.0)
+	_water(sea)
+	box(x0 + 1.5, -HALF - 10.0, HALF + 50.0, HALF + 10.0, "water")
+	water_areas.append(Rect2(x0, -HALF, HALF - x0, HALF * 2.0))
+	# a sandy strip and palms along the shore
+	for k in 28:
+		var z := range_f(-HALF + 5.0, HALF - 5.0)
+		var x := x0 - range_f(1.5, 4.0)
+		if on_road(x, z, 1.0) or _blocked_raw(x, z, 2.0):
+			continue
+		put(pick(["pirate/palm-straight", "pirate/palm-bend"]), x, z, range_f(0, TAU), 2.0)
+		circle(x, z, 1.1, "tree")
+	for k in 4:
+		put(pick(["pirate/ship-small", "pirate/ship-pirate-small"]), x0 + range_f(25.0, 50.0), range_f(-220.0, 220.0), range_f(0, TAU), 1.2, -0.6)
+
+## Sand Dunes: rolling dunes, cacti, rocks, an oasis or two and a desert village.
+func _dunes_block(rect: Rect2, ix: int, iz: int, r: float) -> void:
+	if (ix == 3 and iz == 2) or (ix == 1 and iz == 4):
+		_house_block(rect, false)   # a little desert village
+		return
+	if r < 0.18:
+		var c := rect.get_center()
+		_pond(c.x, c.y, range_f(9.0, 12.0))
+		for k in 9:
+			var a := k * TAU / 9.0 + range_f(-0.2, 0.2)
+			var p := c + Vector2(cos(a), sin(a)) * range_f(15.0, 20.0)
+			if not _blocked_raw(p.x, p.y, 2.5):
+				_tree(p.x, p.y, ["nature/tree_palmTall", "nature/tree_palmBend", "nature/tree_palmDetailedTall"])
+		return
+	# two or three big dunes, then cacti and rocks around them
+	for k in rng.randi_range(2, 3):
+		var p := Vector2(range_f(rect.position.x + 12, rect.end.x - 12), range_f(rect.position.y + 12, rect.end.y - 12))
+		if _blocked_raw(p.x, p.y, 9.0):
+			continue
+		_dune(p, range_f(8.0, 12.0))
+	for i in 12:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 3.0):
+			continue
+		var q := rng.randf()
+		if q < 0.55:
+			put(pick(["nature/cactus_tall", "nature/cactus_short"]), x, z, range_f(0, TAU), range_f(8.0, 11.0))
+		elif q < 0.85:
+			put(pick(["nature/rock_tallA", "nature/rock_tallC", "nature/rock_largeC"]), x, z, range_f(0, TAU), range_f(4.0, 6.0))
+		else:
+			put("nature/plant_bush", x, z, range_f(0, TAU), 3.0)
+
+var _dune_mat: StandardMaterial3D
+
+## A smooth sand dune (a squashed half sphere). It's solid, like a big rock.
+func _dune(p: Vector2, r: float) -> void:
+	if _dune_mat == null:
+		_dune_mat = StandardMaterial3D.new()
+		_dune_mat.albedo_color = Color("cfae74")
+		_dune_mat.roughness = 1.0
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 20
+	sm.rings = 10
+	mi.mesh = sm
+	mi.material_override = _dune_mat
+	mi.scale = Vector3(1.3, range_f(0.28, 0.4), 0.9)
+	mi.rotation.y = range_f(0, TAU)
+	mi.position = Vector3(p.x, -0.3, p.y)
+	add_child(mi)
+	circle(p.x, p.y, r * 0.95, "rock")
+
+func _dunes_outer() -> void:
+	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
+	var placed := 0
+	var tries := 0
+	while placed < 90 and tries < 3000:
+		tries += 1
+		var x := range_f(-HALF + 6.0, HALF - 6.0)
+		var z := range_f(-HALF + 6.0, HALF - 6.0)
+		if absf(x) < inner and absf(z) < inner:
+			continue
+		if _blocked_raw(x, z, 4.0):
+			continue
+		if rng.randf() < 0.3:
+			_dune(Vector2(x, z), range_f(8.0, 13.0))
+		else:
+			put(pick(["nature/cactus_tall", "nature/cactus_short", "nature/rock_tallA", "nature/rock_largeC"]), x, z, range_f(0, TAU), range_f(7.0, 10.0))
+		placed += 1
+
+func _seaside_outer() -> void:
+	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
+	var placed := 0
+	var tries := 0
+	while placed < 90 and tries < 3000:
+		tries += 1
+		var x := range_f(-HALF + 4.0, inner)
+		var z := range_f(-HALF + 4.0, HALF - 4.0)
+		if absf(x) < inner and absf(z) < inner:
+			continue
+		if _blocked_raw(x, z, 3.0):
+			continue
+		_tree(x, z, ["nature/tree_palmTall", "nature/tree_palmBend", "nature/tree_oak", "nature/tree_default"])
+		placed += 1
+
+## The theme park: a fenced block with a gate facing town. The rollercoaster
+## itself is built by ThemePark; here go the fence, stalls and trees.
+func _theme_park(rect: Rect2) -> void:
+	var c := rect.get_center()
+	var front := Vector2(-1, 0)   # the gate faces the road towards town
+	var entrance := Vector2(rect.position.x + 1.5, c.y)
+	var road_x: float = rect.position.x - 3.0 - ROAD_W * 0.5
+	theme_park = {"rect": rect, "center": c, "front": front, "entrance": entrance,
+		"road_point": Vector2(road_x + 2.5, c.y - 4.0), "road_dir": Vector2(0, -1)}
+	# fence with a gap for the gate
+	var x0 := rect.position.x
+	var x1 := rect.end.x
+	var z0 := rect.position.y
+	var z1 := rect.end.y
+	box(x1 - 0.4, z0, x1, z1, "house")
+	box(x0, z0, x1, z0 + 0.4, "house")
+	box(x0, z1 - 0.4, x1, z1, "house")
+	box(x0, z0, x0 + 0.4, c.y - 5.0, "house")
+	box(x0, c.y + 5.0, x0 + 0.4, z1, "house")
+	# stalls and trees just inside the gate
+	put("coaster/stall-food", x0 + 6.0, c.y - 10.0, PI * 0.5, 3.0)
+	put("coaster/stall-drinks", x0 + 6.0, c.y + 10.0, PI * 0.5, 3.0)
+	put("coaster/stall-information", x0 + 6.0, c.y + 16.0, PI * 0.5, 3.0)
+	for k in 6:
+		put("coaster/tree-large", x0 + 2.5, z0 + 4.0 + k * 4.0 if k < 3 else z1 - 4.0 - (k - 3) * 4.0, 0.0, 3.2)
+	for k in 4:
+		put("coaster/bench", x0 + 4.0, c.y + (-18.0 if k < 2 else 18.0) + (k % 2) * 3.0, PI * 0.5, 3.0)
 
 ## Buildings along each side of a block, facing the road.
 func _ring_of(rect: Rect2, models: Array, scale_range: Vector2, spacing: float, inset: float, depth: float) -> void:
@@ -703,6 +894,9 @@ func _build_road_features() -> void:
 	for i in range(slots.size() - 1, 0, -1):
 		var j := rng.randi() % (i + 1)
 		var tmp = slots[i]; slots[i] = slots[j]; slots[j] = tmp
+	# keep the road in front of the theme park gate clear
+	if not theme_park.is_empty():
+		slots = slots.filter(func(sp): return Vector2(sp.x, sp.z).distance_to(theme_park.road_point) > 25.0)
 	for sp in slots:
 		if absf(sp.x) < 60.0 and absf(sp.z) < 60.0 and absf(sp.x) + absf(sp.z) > 30.0:
 			car_wash = sp
@@ -755,6 +949,13 @@ func _build_road_features() -> void:
 		_add_fuel_station(p, Vector2(sp.dx, sp.dz))
 		if quarters.size() == 4:
 			break
+	# the pizza & parcel shop: a road spot near the middle of town
+	for sp in slots:
+		var p := Vector2(sp.x, sp.z)
+		if p.length() < 35.0 or p.length() > 110.0 or p.distance_to(wash_pos) < 30.0 or under_fuel_canopy(p, 25.0):
+			continue
+		depot = {"p": p, "dir": Vector2(sp.dx, sp.dz)}
+		break
 
 ## A drive-through fuel station over the road at p; dir runs along the road.
 ## Only the pumps and posts beside the road are solid.
@@ -900,6 +1101,29 @@ func add_model(key: String, x: float, z: float, rot: float, s: float, y := 0.0, 
 	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3.ONE * s), Vector3(x, y, z))
 	_place(key, t, false)
 
+## The spot on the nearest town road, on the side nearest to p (where you stop to
+## deliver to a house).
+func road_door(p: Vector2) -> Vector2:
+	var best := Vector2.ZERO
+	var bd := INF
+	for r in ROADS:
+		var lo: float = ROADS[0]
+		var hi: float = ROADS[-1]
+		var a := Vector2(r, clampf(p.y, lo, hi))
+		var b := Vector2(clampf(p.x, lo, hi), r)
+		for q in [a, b]:
+			var d: float = p.distance_to(q)
+			if d < bd:
+				bd = d
+				best = q
+	# move over to the house's side of the road
+	var side := (p - best)
+	if absf(side.x) > absf(side.y):
+		best.x += signf(side.x) * (ROAD_W * 0.5 - 1.8)
+	else:
+		best.y += signf(side.y) * (ROAD_W * 0.5 - 1.8)
+	return best
+
 ## True when p is under (or within margin of) a fuel station.
 func under_fuel_canopy(p: Vector2, margin := 0.0) -> bool:
 	for st in fuel_stations:
@@ -952,6 +1176,10 @@ func _place(path: String, t: Transform3D, flat: bool) -> void:
 		if bb.position.y * t.basis.y.length() > -0.02:
 			t.origin.y += GROUND_LIFT
 	_batch(path, t)
+	if path.begins_with("city-roads/light"):
+		var lb := model_aabb(path)
+		var head := t * Vector3(lb.get_center().x, lb.end.y - 0.25, lb.get_center().z + lb.size.z * 0.3)
+		lamps.append(head)
 	var fp := footprint(path, s)
 	var xf := Transform2D(-rot, Vector2(x, z))
 	match cat:
@@ -969,6 +1197,9 @@ func _place(path: String, t: Transform3D, flat: bool) -> void:
 				lo = lo.min(p)
 				hi = hi.max(p)
 			box(lo.x + 0.35, lo.y + 0.35, hi.x - 0.35, hi.y - 0.35, "house")
+			if not is_run():
+				var hc := (lo + hi) * 0.5
+				houses.append({"p": hc, "door": road_door(hc), "top": model_aabb(path).end.y * s})
 		"solid":
 			var c := xf * fp.get_center()
 			var tag := "candy" if path.begins_with("food") or path.begins_with("holiday/candy") else ("rock" if path.contains("rock") or path.contains("stone") or path.contains("statue") else "house")
@@ -1050,10 +1281,15 @@ func push_radius(key: String, s: float) -> float:
 # ------------------------------------------------------------------ run maps
 
 func zone_at(x: float, z: float) -> int:
-	return GameData.zone_at(x, z) if map_id == "town" else run_zone
+	match map_id:
+		"town": return GameData.zone_at(x, z)
+		"seaside": return GameData.Zone.BEACH
+		"dunes": return GameData.Zone.SAFARI
+	return run_zone
 
+## Safari Run and Jungle Run are tracks; the others are open worlds with roads.
 func is_run() -> bool:
-	return map_id != "town"
+	return map_id == "safari" or map_id == "jungle"
 
 func add_path(pts: PackedVector2Array) -> void:
 	paths.append(pts)

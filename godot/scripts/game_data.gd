@@ -59,3 +59,14 @@ static func car_by_id(id: String) -> Dictionary:
 		if c.id == id:
 			return c
 	return CARS[0]
+
+## Things to buy in the garage with stars.
+const GARAGE := [
+	{"id": "roof_star", "label": "Roof star", "cost": 5},
+	{"id": "number", "label": "Race number", "cost": 8},
+	{"id": "spoiler", "label": "Spoiler", "cost": 10},
+	{"id": "flames", "label": "Flames", "cost": 15},
+	{"id": "gold_wheels", "label": "Gold wheels", "cost": 20},
+	{"id": "neon", "label": "Neon glow", "cost": 25},
+]
+

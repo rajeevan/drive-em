@@ -3,6 +3,52 @@ class_name FlatArt
 
 static var _star: ImageTexture
 static var _bubble: ImageTexture
+static var _flame: ImageTexture
+static var _glow: ImageTexture
+
+## Racing flames for the side of a car (pointing towards +x = the back).
+static func flame() -> ImageTexture:
+	if _flame != null:
+		return _flame
+	var w := 256
+	var h := 96
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var u := float(x) / w          # 0 front .. 1 back
+			var v := (float(y) / h) * 2.0 - 1.0
+			# three tongues of flame that thin out towards the back
+			var tongue := 0.0
+			for k in 3:
+				var c := -0.55 + k * 0.55
+				var width := (1.0 - u) * 0.42 + 0.04
+				var wave := 0.12 * sin(u * 9.0 + k * 2.0) * u
+				tongue = maxf(tongue, 1.0 - absf(v - c - wave) / width)
+			var len_k := u < 0.92 - absf(v) * 0.25
+			if tongue <= 0.0 or not len_k:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var col := Color(1.0, 0.95, 0.4).lerp(Color(1.0, 0.45, 0.1), clampf(u * 1.3, 0, 1)).lerp(Color(0.9, 0.15, 0.1), clampf(1.0 - tongue * 2.5, 0, 1))
+			col.a = clampf(tongue * 6.0, 0.0, 1.0)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	_flame = ImageTexture.create_from_image(img)
+	return _flame
+
+## A soft round glow (white, fades to clear at the edge).
+static func glow() -> ImageTexture:
+	if _glow != null:
+		return _glow
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(Vector2(n, n) * 0.5) / (n * 0.5)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	img.generate_mipmaps()
+	_glow = ImageTexture.create_from_image(img)
+	return _glow
 
 ## A chunky five-pointed star with a soft golden glow and a white rim.
 static func star() -> ImageTexture:

@@ -25,7 +25,7 @@ var rider_view := false
 ## down by itself (auto_level) if the game runs slowly on this device.
 var quality := -1
 var auto_level := 1
-## Which map: "town", "safari" or "jungle".
+## Which map: "town", "seaside", "dunes", "safari" or "jungle".
 var map := "town"
 ## Fuel: the tank starts full and slowly empties; fuel stations fill it up.
 var fuel_on := true
@@ -38,6 +38,16 @@ var maths_min := 0
 var maths_max := 10
 ## Which times tables (1-10) the multiply sums use.
 var maths_tables := [2, 5, 10]
+## Delivery jobs in town (a game mode, like police chase).
+var delivery_mode := false
+## Weather: "sunny", "rain", "snow" or "changes" (it changes by itself now and then).
+var weather := "sunny"
+## Time of day: "day", "night" or "changes" (day and night take turns).
+var daytime := "day"
+## Garage: stars spent, things bought, and which bought things are fitted.
+var stars_spent := 0
+var garage_owned := []
+var garage_on := []
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -61,21 +71,30 @@ func load_settings() -> void:
 	quality = cf.get_value("s", "quality", quality)
 	auto_level = cf.get_value("s", "auto_level", auto_level)
 	map = cf.get_value("s", "map", map)
-	for k in ["fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
+	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
 		set(k, cf.get_value("s", k, get(k)))
-	if not map in ["town", "safari", "jungle"]:
+	if not map in ["town", "seaside", "dunes", "safari", "jungle"]:
 		map = "town"
 
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
 			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level",
+			"delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on",
 			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 
 func effective_quality() -> int:
 	return clampi(auto_level if quality < 0 else quality, 0, 2)
+
+## Stars you can still spend in the garage (cars unlock by stars collected, so
+## spending never locks a car again).
+func coins() -> int:
+	return maxi(0, total_stars - stars_spent)
+
+func garage_has(id: String) -> bool:
+	return garage_on.has(id) and garage_owned.has(id)
 
 func is_unlocked(car: Dictionary) -> bool:
 	return unlock_all or total_stars >= int(car.stars)

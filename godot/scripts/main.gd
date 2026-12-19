@@ -11,6 +11,10 @@ const RUN_SPEED := 1.3
 var guide: GuideArrow
 var fuel: Fuel
 var maths: MathsGame
+var sky: SkyWeather
+var delivery: Delivery
+var park: ThemePark
+var _ride_car := {}
 
 var settings := GameSettings.new()
 var world: World
@@ -92,6 +96,14 @@ func _ready() -> void:
 	add_child(maths)
 	maths.setup(world, settings)
 	maths.event.connect(_on_fun)
+	delivery = Delivery.new()
+	add_child(delivery)
+	delivery.setup(world)
+	delivery.event.connect(_on_fun)
+	park = ThemePark.new()
+	add_child(park)
+	park.setup(world)
+	park.event.connect(_on_ride)
 	car.x = 0.0
 	car.z = -4.0
 	if world.is_run():
@@ -149,13 +161,17 @@ func _ready() -> void:
 
 	_apply_audio_settings()
 	apply_graphics()
+	sky = SkyWeather.new()
+	add_child(sky)
+	sky.setup(settings, world, environment, sun, visual, settings.effective_quality())
 	engine.set_kind(settings.engine_for_car())
 	engine.start(true)
 	_set_police(settings.police_mode)
 	_switch_zone_audio(world.zone_at(car.x, car.z))
-	hud.zone_name = world.title if world.is_run() else GameData.ZONE_LABELS[GameData.Zone.TOWN]
+	hud.zone_name = world.title if world.map_id != "town" else GameData.ZONE_LABELS[GameData.Zone.TOWN]
 	hud.zone_time = 3.0
 	_apply_maths()
+	_apply_delivery()
 	_make_thumbnails.call_deferred()
 	if not skip_picker and not no_picker:
 		_open_picker()
@@ -257,6 +273,8 @@ func _cp3() -> Vector3:
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
 	visual.build(entry, settings.colour, _police_on())
+	if not _police_on():
+		visual.add_garage(settings.garage_on.filter(func(id): return settings.garage_owned.has(id)))
 	visual.lights_on = false
 	if hud != null:
 		hud.lights_on = false
@@ -264,6 +282,10 @@ func _build_car() -> void:
 	car.half_w = clampf(visual.width * 0.5, 0.7, 1.4)
 	car.half_len = maxf(visual.length * 0.5, car.half_w + 0.2)
 	car.wheel_r = 0.48
+	if sky != null:
+		sky.set_visual(visual)
+	if delivery != null and delivery.active and delivery.kind != "":
+		visual.set_parcel(delivery.kind)
 
 func _set_police(on: bool) -> void:
 	settings.police_mode = on
@@ -301,6 +323,19 @@ func _switch_zone_audio(z: int) -> void:
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
+	sky.update(dt, Vector3(car.x, 0, car.z), Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed)
+	hud.wipers = settings.rider_view and sky.rain > 0.3 and not park.riding
+	park.update(dt)
+	if park.riding:
+		camera.global_transform = park.ride_camera()
+		camera.fov = 70.0
+		engine.update(dt, 0.0, 0.0, 0.0)
+		hud.riding = true
+		return
+	hud.riding = false
+	if park.at_gate(Vector2(car.x, car.z)) and not _paused:
+		_start_ride()
+		return
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
@@ -370,6 +405,7 @@ func _process(delta: float) -> void:
 	_update_camera(dt)
 	extras.update(dt, car)
 	maths.update(dt, car)
+	delivery.update(dt, car)
 	_update_guide(dt)
 	_watch_speed(delta)
 	visual.update_visual(car, dt)
@@ -383,6 +419,7 @@ func _process(delta: float) -> void:
 	hud.car_heading = car.heading
 	hud.star_spots = extras.star_positions()
 	hud.robber_pos = extras.robber_lane_pos() if _police_on() else null
+	hud.delivery_on = delivery.active
 	hud.fuel = fuel.level if fuel.enabled else -1.0
 	hud.fuel_filling = fuel.filling
 	hud.fuel_spots = world.fuel_stations.map(func(st): return st.p) if fuel.enabled else []
@@ -512,6 +549,9 @@ func _update_guide(dt: float) -> void:
 	elif maths.active and maths.hint:
 		target = maths.answer_pos()
 		urgent = true
+	elif delivery.active and delivery.target() != null:
+		target = delivery.target()
+		urgent = true
 	elif _police_on():
 		target = extras.robber_lane_pos()
 	elif world.is_run() and not extras.rival.is_empty():
@@ -608,7 +648,7 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			sfx.play("laugh2", 0.5, 1.15)
 		"zone":
 			var z: int = data
-			if not world.is_run():
+			if world.map_id == "town":
 				hud.zone_name = GameData.ZONE_LABELS[z]
 				hud.zone_time = 2.5
 			_switch_zone_audio(z)
@@ -624,6 +664,21 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			hud.message = "Lap %d! Well done!" % n
 			hud.message_time = 3.0
 			effects.confetti(pos, 120)
+		"picked":
+			visual.set_parcel(str(data))
+			sfx.play("door", 0.7)
+			sfx.play("coin", 0.6)
+			hud.message = ("Pizza" if data == "pizza" else "Parcel") + " on! Follow the arrow"
+			hud.message_time = 3.0
+		"delivered":
+			visual.set_parcel("")
+			sfx.play("doorbell", 0.9)
+			sfx.play("star", 0.6, 1.1)
+			hud.message = "Delivered! Thank you!"
+			hud.message_time = 2.5
+			effects.confetti(pos, 120)
+			settings.total_stars += 2
+			hud.deliveries = delivery.done
 		"correct":
 			sfx.play("ding", 0.9)
 			sfx.play("star", 0.5, 1.1)
@@ -648,6 +703,50 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 		"rival":
 			sfx.play("horn_beep", 0.5, 1.3, 1.5)
 			sfx.play("laugh2", 0.4, 1.3, 1.5)
+
+## Into the theme park: hide the car and ride the rollercoaster.
+func _start_ride() -> void:
+	_ride_car = {"speed": car.speed}
+	car.speed = 0.0
+	visual.visible = false
+	guide.visible = false
+	park.start_ride()
+
+func _on_ride(kind: String) -> void:
+	match kind:
+		"start":
+			hud.message = "Rollercoaster!"
+			hud.message_time = 2.5
+			sfx.play("levelup", 0.7)
+		"clack":
+			sfx.play("click", 0.35, randf_range(0.9, 1.1))
+		"drop":
+			sfx.play("wheee", 1.0, randf_range(0.95, 1.1))
+			sfx.play("whoosh", 0.7)
+		"end":
+			visual.visible = true
+			var rp: Vector2 = world.theme_park.road_point
+			var rd: Vector2 = world.theme_park.road_dir
+			car.x = rp.x
+			car.z = rp.y
+			car.heading = atan2(rd.x, rd.y)
+			car.move_heading = car.heading
+			car.speed = 0.0
+			_cam_heading = car.heading
+			_update_camera(1.0, true)
+			hud.message = "What a ride!"
+			hud.message_time = 3.0
+			sfx.play("victory", 0.8)
+			effects.confetti(_cp3() + Vector3.UP * 2.0, 140)
+
+## Delivery jobs are a town game mode, like police chase.
+func _apply_delivery() -> void:
+	var on := settings.delivery_mode and not world.is_run() and delivery.can_play()
+	if on and not delivery.active:
+		delivery.start()
+	elif not on and delivery.active:
+		delivery.stop()
+		visual.set_parcel("")
 
 func _on_fuel(kind: String) -> void:
 	match kind:
@@ -742,6 +841,7 @@ func _on_setting_changed(what: String) -> void:
 				_make_thumbnails()
 		"mode":
 			_set_police(settings.police_mode)
+			_apply_delivery()
 			sfx.play("siren_short" if _police_on() else "door", 0.6)
 		"map":
 			_close_settings()
@@ -769,6 +869,16 @@ func _on_setting_changed(what: String) -> void:
 			fuel.enabled = settings.fuel_on
 			fuel.level = 1.0
 			sfx.play("click", 0.5)
+		"delivery":
+			_set_police(settings.police_mode)
+			_apply_delivery()
+			sfx.play("door", 0.6)
+		"sky":
+			sky.settings_changed()
+			sfx.play("click", 0.5)
+		"garage":
+			_build_car()
+			sfx.play("coin", 0.7)
 		"maths":
 			_apply_maths()
 			sfx.play("click", 0.5)

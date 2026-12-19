@@ -53,6 +53,14 @@ var maths_number := 0
 var maths_score := 0
 var answer_spots: Array = []
 var answer_hint = null
+## Riding the rollercoaster: only messages show.
+var riding := false
+## City Rider in the rain: wipers sweep raindrops off the screen.
+var wipers := false
+var delivery_on := false
+var deliveries := 0
+var _drops: Array = []   # {p: Vector2 (0..1), r, age}
+var _wipe_t := 0.0
 
 var _touches := {}        # index -> "dial" / "horn" / ...
 var _horn_down := 0.0
@@ -249,6 +257,11 @@ func _text(pos: Vector2, s: String, sz: int, col := Color.WHITE, align := HORIZO
 
 func _draw() -> void:
 	var s := _ui_scale()
+	if riding:
+		_draw_message(s)
+		return
+	if wipers:
+		_draw_wipers(s)
 	_draw_dial(s)
 	_draw_horn(s)
 	if police:
@@ -265,6 +278,13 @@ func _draw() -> void:
 		var w := 520.0 * s
 		draw_rect(Rect2(size.x * 0.5 - w * 0.5, y - 52.0 * s, w, 72.0 * s), Color(1, 1, 1, 0.75 * a), true)
 		_text(Vector2(size.x * 0.5 - w * 0.5, y), zone_name, int(48 * s), Color(1, 0.45, 0.1, a), HORIZONTAL_ALIGNMENT_CENTER, w, int(10 * s))
+	if delivery_on:
+		var r := Rect2(20 * s, 174 * s, 230 * s, 50 * s)
+		draw_rect(r, BG, true)
+		_text(Vector2(r.position.x + 14 * s, r.position.y + 35 * s), "Deliveries: %d" % deliveries, int(28 * s), Color(1, 0.85, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+	_draw_message(s)
+
+func _draw_message(s: float) -> void:
 	if message_time > 0.0 and message != "":
 		var a := clampf(message_time, 0.0, 1.0)
 		var bounce := 1.0 + 0.15 * sin(message_time * 12.0) * clampf(message_time - 1.5, 0.0, 1.0)
@@ -411,6 +431,35 @@ func _draw_fuel(s: float) -> void:
 	draw_rect(Rect2(bar.position + Vector2(3, 3) * s, Vector2((bar.size.x - 6 * s) * clampf(fuel, 0, 1), bar.size.y - 6 * s)), col, true)
 	draw_rect(bar, Color(1, 1, 1, 0.8), false, 2 * s)
 
+## Raindrops gather on the "windscreen" and two wiper blades sweep them away.
+func _draw_wipers(s: float) -> void:
+	var dt := get_process_delta_time()
+	_wipe_t = fmod(_wipe_t + dt / 1.6, 1.0)
+	if randf() < dt * 14.0:
+		_drops.append({"p": Vector2(randf(), randf() * 0.85), "r": randf_range(5.0, 12.0)})
+	# the blades swing from flat to upright and back
+	var swing := absf(sin(_wipe_t * PI))
+	var ang := lerpf(PI - 0.15, PI * 0.5, swing)
+	var len := size.y * 0.95
+	var pivots := [Vector2(size.x * 0.3, size.y + 20 * s), Vector2(size.x * 0.72, size.y + 20 * s)]
+	var keep := []
+	for d in _drops:
+		var p := Vector2(d.p.x * size.x, d.p.y * size.y)
+		var hit := false
+		for pv in pivots:
+			var rel: Vector2 = p - pv
+			if rel.length() < len and absf(wrapf(atan2(rel.y, rel.x) - (-ang), -PI, PI)) < 0.06:
+				hit = true
+		if not hit:
+			keep.append(d)
+			draw_circle(p, d.r * s, Color(0.85, 0.92, 1.0, 0.35))
+			draw_circle(p - Vector2(d.r, d.r) * 0.3 * s, d.r * 0.35 * s, Color(1, 1, 1, 0.5))
+	_drops = keep.slice(maxi(0, keep.size() - 80))
+	for pv in pivots:
+		var tip: Vector2 = pv + Vector2(cos(-ang), sin(-ang)) * len
+		draw_line(pv, tip, Color(0.1, 0.1, 0.12, 0.85), 9 * s, true)
+		draw_line(pv.lerp(tip, 0.35), tip, Color(0.25, 0.25, 0.3, 0.9), 5 * s, true)
+
 ## The maths sum, big at the top of the screen.
 func _draw_maths(s: float) -> void:
 	if maths_text == "":
@@ -444,6 +493,24 @@ func _draw_map(s: float) -> void:
 			draw_polyline(mp, Color(0.55, 0.38, 0.22), 4 * s)
 		if not world.finish.is_empty():
 			draw_circle(to_map.call(world.finish.p), 5 * s, Color.WHITE)
+	elif world.map_id != "town":
+		draw_rect(r, Color("e3cf98") if world.map_id == "dunes" else Color("8fcf7a"), true)
+		if world.map_id == "seaside":
+			var x0: float = World.ROADS[-1] + World.ROAD_W * 0.5 + 6.0
+			var a: Vector2 = to_map.call(Vector2(half, half))
+			var b: Vector2 = to_map.call(Vector2(x0, -half))
+			draw_rect(Rect2(a, b - a), Color(0.3, 0.7, 1.0), true)
+		for w in world.water_areas:
+			if w is Rect2:
+				var a2: Vector2 = to_map.call(w.end)
+				draw_rect(Rect2(a2, w.size * sc), Color(0.3, 0.7, 1.0), true)
+			else:
+				draw_circle(to_map.call(w.c), maxf(2.0, w.r * sc), Color(0.3, 0.7, 1.0))
+		for rr in World.ROADS:
+			var lo: float = World.ROADS[0]
+			var hi: float = World.ROADS[-1]
+			draw_line(to_map.call(Vector2(rr, lo)), to_map.call(Vector2(rr, hi)), Color(0.4, 0.42, 0.48), 3 * s)
+			draw_line(to_map.call(Vector2(lo, rr)), to_map.call(Vector2(hi, rr)), Color(0.4, 0.42, 0.48), 3 * s)
 	else:
 		# lands
 		var zone_cols := [Color("7bd389"), Color("ffb3d9"), Color("cdd56f"), Color("9ad45f"), Color("f6e3a1")]

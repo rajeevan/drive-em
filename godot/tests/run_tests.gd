@@ -28,6 +28,9 @@ func _init():
 	test_push()
 	test_fuel()
 	test_maths()
+	test_theme_park()
+	test_delivery()
+	test_new_maps()
 	print("FAILURES: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -387,3 +390,70 @@ func test_maths():
 	for i in 120:
 		m.update(0.016, car)
 	check(m.number == 2 and m.first_try == 0, "right answer moves on to sum 2")
+
+func test_theme_park():
+	print("theme park")
+	check(not world.theme_park.is_empty(), "town has a theme park")
+	var tp: Dictionary = world.theme_park
+	check(not world.blocked(tp.entrance.x, tp.entrance.y, CarPhysics.RADIUS + 0.3), "the gate is open")
+	check(not world.blocked(tp.road_point.x, tp.road_point.y, CarPhysics.RADIUS + 0.5), "you come out onto a free road")
+	var park := ThemePark.new()
+	root.add_child(park)
+	park.setup(world)
+	check(park.at_gate(tp.entrance), "driving into the gate starts a ride")
+	park.start_ride()
+	var t := 0.0
+	var top := 0.0
+	var ended := [false]
+	park.event.connect(func(k): if k == "end": ended[0] = true)
+	while t < 120.0 and not ended[0]:
+		park.update(1.0 / 30.0)
+		top = maxf(top, park._v)
+		t += 1.0 / 30.0
+	check(ended[0], "the ride comes back to the station (%.0f s)" % t)
+	check(t > 15.0 and t < 70.0, "a ride lasts a good while but not too long")
+	check(top > 12.0, "it gets fast on the drops (%.1f m/s)" % top)
+
+func test_delivery():
+	print("delivery")
+	check(not world.depot.is_empty(), "town has a pizza & parcel shop")
+	check(world.houses.size() > 20, "lots of houses to deliver to (%d)" % world.houses.size())
+	var bad := 0
+	for h in world.houses:
+		if world.blocked(h.door.x, h.door.y, CarPhysics.RADIUS):
+			bad += 1
+	check(bad < world.houses.size() / 10, "house doors are on free road (%d blocked)" % bad)
+	var d := Delivery.new()
+	root.add_child(d)
+	d.setup(world)
+	d.start()
+	var car := CarPhysics.new()
+	car.x = world.depot.p.x
+	car.z = world.depot.p.y
+	d.update(0.016, car)
+	check(d.state == "to_house" and d.kind != "", "the shop gives you a parcel")
+	car.x = d.house.door.x
+	car.z = d.house.door.y
+	d.update(0.016, car)
+	check(d.done == 1 and d.state == "to_shop", "driving to the door delivers it")
+
+func test_new_maps():
+	for m in ["seaside", "dunes"]:
+		print(m)
+		var w := World.new()
+		root.add_child(w)
+		w.generate(7, m)
+		check(not w.is_run(), "%s is an open world" % m)
+		check(not w.blocked(0.0, -4.0, CarPhysics.RADIUS + 0.5), "start is free")
+		check(w.fuel_stations.size() == 4, "4 fuel stations")
+		check(w.houses.size() > 5, "houses for deliveries (%d)" % w.houses.size())
+		var fx := Effects.new()
+		root.add_child(fx)
+		var ex := Extras.new()
+		root.add_child(ex)
+		ex.setup(w, fx)
+		var blocked := 0
+		for st in ex.stars:
+			if w.blocked(st.pos.x, st.pos.y, 1.5):
+				blocked += 1
+		check(blocked == 0, "every star is reachable")

@@ -22,6 +22,12 @@ var light_bar_r: MeshInstance3D
 var siren_light: OmniLight3D
 var lights_on := false
 var length := 4.0
+var _bb := AABB()
+var headlights: Array = []      # SpotLight3D, on at night
+var head_lamps: Array = []      # glowing lamp boxes at the front
+var neon: Sprite3D
+var parcel: Node3D              # the delivery box on the roof
+var _night := 0.0
 var _t := 0.0
 var _flash := 0.0
 var _flash_col := Color.WHITE
@@ -88,6 +94,17 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 			front_wheels.append(mi)
 		else:
 			back_wheels.append(mi)
+	# the newer cars name their wheels Wheel_FL / wheel_RR and so on
+	for n in model.find_children("*", "Node3D", true, false):
+		var nm := String(n.name)
+		var low := nm.to_lower()
+		if not low.begins_with("wheel_") or low.length() < 8:
+			continue
+		var tag := low.substr(6, 2)
+		if tag in ["fl", "fr"]:
+			front_wheels.append(n)
+		elif tag in ["rl", "rr", "bl", "br"]:
+			back_wheels.append(n)
 	# materials: swap in the repaintable shader
 	var cell: Array = car.get("paint_cell", [])
 	var can_paint: bool = car.get("paint", false) and not police and cell.size() == 2
@@ -120,6 +137,9 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 			paint_mats.append(sm)
 	set_paint(colour_index if can_paint else -1)
 	var bb := _model_aabb()
+	_bb = bb
+	headlights.clear(); head_lamps.clear(); neon = null; parcel = null
+	_add_headlights(bb)
 	length = bb.size.z
 	width = bb.size.x
 	if want_len <= 0.0:
@@ -196,6 +216,156 @@ func _lamp(pos: Vector3, mat: Material, size: Vector3) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pivot.add_child(mi)
 	return mi
+
+## Headlights: two glowing lamps and one soft spotlight (one light is cheap enough
+## for tablets). Only lit at night.
+func _add_headlights(bb: AABB) -> void:
+	var z := bb.end.z + 0.02
+	var y := bb.position.y + bb.size.y * 0.38
+	var w := bb.size.x * 0.5 - 0.35
+	for sx in [-1.0, 1.0]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(1, 1, 0.9)
+		m.emission_enabled = true
+		m.emission = Color(1, 0.95, 0.75)
+		m.emission_energy_multiplier = 0.0
+		head_lamps.append(_lamp(Vector3(sx * w, y, z), m, Vector3(0.36, 0.18, 0.06)))
+	var sl := SpotLight3D.new()
+	sl.position = Vector3(0, y + 0.3, z)
+	sl.rotation.x = deg_to_rad(-12.0)
+	# spotlights shine along -Z: turn it round to face forward (+Z)
+	sl.rotation.y = PI
+	sl.spot_range = 26.0
+	sl.spot_angle = 34.0
+	sl.light_color = Color(1, 0.95, 0.8)
+	sl.light_energy = 0.0
+	sl.shadow_enabled = false
+	sl.visible = false
+	pivot.add_child(sl)
+	headlights.append(sl)
+
+## 0 = day, 1 = night: headlights fade in.
+func set_night(k: float) -> void:
+	_night = k
+	for l in head_lamps:
+		(l.material_override as StandardMaterial3D).emission_energy_multiplier = 3.0 * k
+	for sl in headlights:
+		sl.visible = k > 0.05
+		sl.light_energy = 2.2 * k
+
+## Garage extras: stickers, spoiler, gold wheels, neon glow.
+func add_garage(ids: Array) -> void:
+	var bb := _bb
+	var top := bb.end.y
+	var cz := bb.get_center().z
+	if ids.has("spoiler"):
+		var wing := StandardMaterial3D.new()
+		wing.albedo_color = Color(0.15, 0.15, 0.18)
+		wing.roughness = 0.8
+		var zr := bb.position.z + 0.35
+		var yr := bb.position.y + bb.size.y * 0.62
+		_lamp(Vector3(0, yr + 0.42, zr), wing, Vector3(bb.size.x * 0.85, 0.07, 0.5))
+		for sx in [-1.0, 1.0]:
+			_lamp(Vector3(sx * bb.size.x * 0.28, yr + 0.2, zr + 0.05), wing, Vector3(0.08, 0.4, 0.2))
+	if ids.has("roof_star"):
+		var st := Sprite3D.new()
+		st.texture = FlatArt.star()
+		st.pixel_size = minf(bb.size.x * 0.55, 1.1) / 128.0
+		st.rotation.x = -PI * 0.5
+		st.position = Vector3(0, top + 0.03, cz - bb.size.z * 0.06)
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.add_child(st)
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (bb.size.x * 0.5 + 0.02)
+		if ids.has("flames"):
+			var fl := Sprite3D.new()
+			fl.texture = FlatArt.flame()
+			fl.pixel_size = bb.size.z * 0.5 / 256.0
+			fl.position = Vector3(x, bb.position.y + bb.size.y * 0.36, cz - bb.size.z * 0.12)
+			# face outwards; flames trail towards the back (-Z)
+			fl.rotation.y = PI * 0.5 * sx
+			fl.flip_h = sx < 0
+			fl.double_sided = false
+			fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pivot.add_child(fl)
+		if ids.has("number"):
+			var disc := Sprite3D.new()
+			disc.texture = FlatArt.bubble()
+			disc.pixel_size = 0.7 / 128.0
+			disc.position = Vector3(x + sx * 0.01, bb.position.y + bb.size.y * 0.45, cz + bb.size.z * 0.12)
+			disc.rotation.y = PI * 0.5 * sx
+			disc.double_sided = false
+			pivot.add_child(disc)
+			var num := Label3D.new()
+			num.text = "7"
+			num.font_size = 96
+			num.outline_size = 0
+			num.modulate = Color(0.12, 0.12, 0.16)
+			num.pixel_size = 0.006
+			num.position = disc.position + Vector3(sx * 0.02, 0, 0)
+			num.rotation.y = PI * 0.5 * sx
+			num.double_sided = false
+			pivot.add_child(num)
+	if ids.has("gold_wheels"):
+		var gold := StandardMaterial3D.new()
+		gold.albedo_color = Color(1.0, 0.78, 0.3)
+		gold.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		gold.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for n in model.find_children("*", "Node3D", true, false):
+			if not String(n.name).to_lower().contains("wheel"):
+				continue
+			for mi in [n] + n.find_children("*", "MeshInstance3D", true, false):
+				if mi is MeshInstance3D:
+					(mi as MeshInstance3D).material_overlay = gold
+	if ids.has("neon"):
+		neon = Sprite3D.new()
+		neon.texture = FlatArt.glow()
+		neon.rotation.x = -PI * 0.5
+		neon.pixel_size = (bb.size.z + 1.4) / 64.0
+		neon.scale = Vector3(bb.size.x / bb.size.z + 0.15, 1, 1)
+		neon.position = Vector3(0, 0.14, cz)
+		var m := StandardMaterial3D.new()
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = neon.texture
+		neon.material_override = m
+		neon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(neon)   # not on the pivot: stays on the ground when the car hops
+
+## A parcel (or pizza box) on the roof while delivering.
+func set_parcel(kind: String) -> void:
+	if parcel != null:
+		parcel.queue_free()
+		parcel = null
+	if kind == "":
+		return
+	parcel = Node3D.new()
+	var m := StandardMaterial3D.new()
+	m.roughness = 1.0
+	var box := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	if kind == "pizza":
+		bm.size = Vector3(0.9, 0.16, 0.9)
+		m.albedo_color = Color("e8d2a6")
+	else:
+		bm.size = Vector3(0.8, 0.6, 0.7)
+		m.albedo_color = Color("c49a6c")
+	box.mesh = bm
+	box.material_override = m
+	box.position.y = bm.size.y * 0.5
+	parcel.add_child(box)
+	var tape := MeshInstance3D.new()
+	var tm := BoxMesh.new()
+	tm.size = Vector3(bm.size.x + 0.01, bm.size.y + 0.01, 0.12)
+	tape.mesh = tm
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = Color("d9534f") if kind == "pizza" else Color("e9d8a6")
+	tape.material_override = tmat
+	tape.position.y = bm.size.y * 0.5
+	parcel.add_child(tape)
+	parcel.position = Vector3(0, _bb.end.y + 0.02, _bb.get_center().z - 0.2)
+	pivot.add_child(parcel)
 
 func _add_lamps(bb: AABB) -> void:
 	var z := bb.position.z - 0.02
@@ -297,6 +467,11 @@ func flash(c: Color) -> void:
 
 func update_visual(car: CarPhysics, dt: float) -> void:
 	_t += dt
+	if neon != null:
+		var hue := fmod(_t * 0.12, 1.0)
+		(neon.material_override as StandardMaterial3D).albedo_color = Color.from_hsv(hue, 0.8, 0.6 + 0.4 * _night)
+	if parcel != null:
+		parcel.rotation.y = sin(_t * 3.0) * 0.06
 	position = Vector3(car.x, 0.0, car.z)
 	rotation.y = car.heading
 	# wheels

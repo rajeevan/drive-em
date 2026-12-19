@@ -7,6 +7,9 @@ uniform vec3 c_b : source_color = vec3(0.79, 0.70, 0.37);
 uniform vec3 c_c : source_color = vec3(0.73, 0.78, 0.44);
 varying vec2 wpos;
 
+global uniform float snow;
+global uniform float wet;
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
@@ -26,6 +29,8 @@ void fragment() {
 	float n = noise(p * 0.4) * 0.08 + noise(p * 1.7) * 0.06;
 	float tuft = smoothstep(0.78, 0.95, noise(p * 3.1)) * 0.1;
 	c *= (0.94 + n) * (1.0 - tuft);
+	c *= 1.0 - 0.18 * wet;
+	c = mix(c, vec3(0.93, 0.95, 0.98), snow * (0.85 + 0.15 * sin(p.x * 0.7) * sin(p.y * 0.6)));
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

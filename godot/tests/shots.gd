@@ -34,8 +34,22 @@ func _init():
 		["maths", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
 		["maths_far", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40, 2.5],
 		["maths_wrong", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+		["park", "park", 0.0, Vector2(0, 0.0), 30, 2.6],
+		["ride", "park", 0.0, Vector2(0, 0.0), 420],
+		["ride2", "park", 0.0, Vector2(0, 0.0), 260],
+		["night", Vector2(0, 20), 0.0, Vector2(0, 0.6), 60],
+		["rain", Vector2(0, 20), 0.0, Vector2(0, 0.6), 60],
+		["snow", Vector2(0, 20), 0.0, Vector2(0, 0.6), 120],
+		["garage", Vector2(0, -4), PI * 0.75, Vector2(0, 0.0), 30, 0.6],
+		["delivery", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 1.8],
+		["picker", null, 0.0, Vector2(0, 0), 20],
+		["settings2", null, 0.0, Vector2(0, 0), 20],
 	]
-	if main.force_map != "town":
+	if main.force_map == "seaside":
+		plan.append(["preview_sea", Vector2(240, -30), PI * 0.5, Vector2(0, 0.0), 40, 2.2])
+	if main.force_map == "dunes":
+		plan.append(["preview_dunes", Vector2(-200, 120), PI * 0.25, Vector2(0, 0.0), 40, 2.2])
+	if main.force_map in ["safari", "jungle"]:
 		plan = [
 			["run_start", "start", 0.0, Vector2(0, 0.0), 40],
 			["run_drive", "start", 0.0, Vector2(0, 1.0), 150],
@@ -68,6 +82,29 @@ func _process(_d):
 	if f == 5:
 		main.settings.rider_view = OS.get_environment("RIDER") == "1"
 		main.fuel.level = 0.1 if p[0] == "lowfuel" else 1.0
+		if main.park.riding and not p[0].begins_with("ride"):
+			main.park.riding = false
+			main.visual.visible = true
+		main.settings.daytime = "night" if p[0] == "night" or OS.get_environment("NIGHT") == "1" else "day"
+		main.settings.weather = p[0] if p[0] in ["rain", "snow"] else (OS.get_environment("WEATHER") if OS.get_environment("WEATHER") != "" else "sunny")
+		main.sky.settings_changed()
+		main.sky.night = 1.0 if main.settings.daytime == "night" else 0.0
+		if p[0] in ["rain", "snow"]:
+			main.sky.rain = 1.0 if p[0] == "rain" else 0.0
+			main.sky.snow = 1.0 if p[0] == "snow" else 0.0
+		if p[0] == "garage":
+			main.settings.garage_owned = ["roof_star", "number", "spoiler", "flames", "gold_wheels", "neon"]
+			main.settings.garage_on = main.settings.garage_owned.duplicate()
+			main._build_car()
+		if p[0] == "delivery":
+			main.settings.delivery_mode = true
+			main._apply_delivery()
+		if p[1] is String and p[1] == "park":
+			var tp: Dictionary = main.world.theme_park
+			p[1] = tp.road_point + Vector2(0, 8)
+			p[2] = 0.0
+			if p[0] == "ride" or p[0] == "ride2":
+				main._start_ride()
 		if p[0].begins_with("maths") and not main.maths.active:
 			main.settings.maths_on = true
 			main._apply_maths()
@@ -116,7 +153,7 @@ func _process(_d):
 			p[2] = atan2(dir.x, dir.y)
 		if p[0] == "picker":
 			main._open_picker()
-		main.hud.visible = p[0] != "preview" and p[0] != "picker"
+		main.hud.visible = not p[0].begins_with("preview") and p[0] != "picker"
 		if main.picker != null and p[0] != "picker":
 			main.picker.queue_free()
 			main.picker = null
@@ -131,8 +168,11 @@ func _process(_d):
 		if p[0] == "police":
 			main._set_police(true)
 			main.visual.lights_on = true
-		if p[0] == "settings":
+		if p[0] == "settings" or p[0] == "settings2":
 			main._open_settings()
+		if p[0] == "settings2":
+			for sc in main.panel.find_children("*", "ScrollContainer", true, false):
+				sc.scroll_vertical = 900
 		main.hud.zone_time = 0.0
 		main.test_input = p[3]
 		main.settings.zoom = p[5] if p.size() > 5 else 1.0

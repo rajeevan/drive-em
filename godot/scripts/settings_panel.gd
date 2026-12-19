@@ -161,14 +161,36 @@ func _build() -> void:
 
 	_section("Game")
 	var mode := _row()
-	_toggle(mode, "Free driving", func(): return not settings.police_mode, func(): settings.police_mode = false; _emit("mode"))
-	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; _emit("mode"))
+	_toggle(mode, "Free driving", func(): return not settings.police_mode and not settings.delivery_mode, func(): settings.police_mode = false; settings.delivery_mode = false; _emit("mode"))
+	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; settings.delivery_mode = false; _emit("mode"))
+	_toggle(mode, "Delivery jobs", func(): return settings.delivery_mode, func(): settings.delivery_mode = true; settings.police_mode = false; _emit("mode"))
 	var mb := Button.new()
 	mb.text = "Change map"
 	mb.custom_minimum_size = Vector2(260, 70)
 	mb.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
 	mb.pressed.connect(func(): changed.emit("map"))
 	mode.add_child(mb)
+
+	_section("Garage (spend your stars)")
+	_coins_label = Label.new()
+	_coins_label.add_theme_font_size_override("font_size", 28)
+	_box.add_child(_coins_label)
+	var gar := _row()
+	for item in GameData.GARAGE:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(240, 70)
+		b.pressed.connect(_on_garage.bind(item))
+		gar.add_child(b)
+		_garage_buttons.append([b, item])
+
+	_section("Weather")
+	var we := _row()
+	for w in [["sunny", "Sunny"], ["rain", "Rain"], ["snow", "Snow"], ["changes", "It changes"]]:
+		_toggle(we, w[1], func(): return settings.weather == w[0], func(): settings.weather = w[0]; _emit("sky"))
+	_section("Day and night")
+	var dn := _row()
+	for d in [["day", "Day"], ["night", "Night"], ["changes", "Day, then night"]]:
+		_toggle(dn, d[1], func(): return settings.daytime == d[0], func(): settings.daytime = d[0]; _emit("sky"))
 
 	_section("Fuel")
 	var fu := _row()
@@ -256,6 +278,32 @@ func _build() -> void:
 	_box.add_child(credits)
 
 var _toggles: Array = []
+var _garage_buttons: Array = []
+var _coins_label: Label
+
+## Buy a garage item with stars, or fit / take off one you already have.
+func _on_garage(item: Dictionary) -> void:
+	var id: String = item.id
+	if settings.garage_owned.has(id):
+		var on: Array = settings.garage_on.duplicate()
+		if on.has(id):
+			on.erase(id)
+		else:
+			on.append(id)
+		settings.garage_on = on
+		_emit("garage")
+		return
+	if settings.coins() < int(item.cost):
+		changed.emit("locked")
+		return
+	settings.stars_spent += int(item.cost)
+	var owned: Array = settings.garage_owned.duplicate()
+	owned.append(id)
+	settings.garage_owned = owned
+	var on2: Array = settings.garage_on.duplicate()
+	on2.append(id)
+	settings.garage_on = on2
+	_emit("garage")
 var _steppers: Array = []
 
 ## Turn a maths operation on or off (at least one always stays on).
@@ -364,6 +412,19 @@ func refresh() -> void:
 	for e in _engine_buttons:
 		var b: Button = _engine_buttons[e]
 		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if e == settings.engine_sound else Color("e9f1ff")))
+	if _coins_label != null:
+		_coins_label.text = "You have %d stars to spend" % settings.coins()
+	for gb in _garage_buttons:
+		var b: Button = gb[0]
+		var it: Dictionary = gb[1]
+		var owned: bool = settings.garage_owned.has(it.id)
+		var on: bool = settings.garage_on.has(it.id) and owned
+		if not owned:
+			b.text = "%s\n%d stars" % [it.label, it.cost]
+		else:
+			b.text = "%s\n%s" % [it.label, "fitted" if on else "tap to fit"]
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if on else (Color("e9f1ff") if owned else Color("f4e4ff"))))
+		b.modulate = Color.WHITE if owned or settings.coins() >= int(it.cost) else Color(1, 1, 1, 0.55)
 	for st in _steppers:
 		(st[0] as Label).text = str(st[1].call())
 	for t in _toggles:
