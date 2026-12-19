@@ -17,6 +17,8 @@ const RAMP_H := 1.3
 const K := "res://assets/kenney/"
 ## Kenney buildings have their front door on +Z.
 const FRONT := 1.0
+## How far flat-bottomed models are lifted off the ground to stop z-fighting.
+const GROUND_LIFT := 0.04
 ## Flat or tiny things that don't need to cast shadows.
 const NO_SHADOW := ["city-roads/road", "nature/flower", "platformer/flowers", "nature/mushroom", "nature/plant", "nature/rock_small"]
 
@@ -943,6 +945,12 @@ func _place(path: String, t: Transform3D, flat: bool) -> void:
 	# low quality: skip the smallest bits of scenery
 	if quality == 0 and (cat == "decal" or (cat == "bump" and rng.randf() < 0.5)):
 		return
+	# models whose base sits exactly on the ground (house lots, paths, fountain bases)
+	# would fight the ground for the same pixels and flicker: lift them a touch
+	if not flat and t.origin.y < 0.05:
+		var bb := model_aabb(path)
+		if bb.position.y * t.basis.y.length() > -0.02:
+			t.origin.y += GROUND_LIFT
 	_batch(path, t)
 	var fp := footprint(path, s)
 	var xf := Transform2D(-rot, Vector2(x, z))

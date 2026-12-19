@@ -125,8 +125,9 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	if want_len <= 0.0:
 		_add_lamps(bb)   # newer models have their own lamps
 	_add_smoke(bb)
-	if police and want_len <= 0.0:
-		_add_light_bar(bb)
+	if police:
+		# the toy police car has a painted bar: our glowing one sits over it
+		_add_light_bar(bb, want_len > 0.0)
 
 func _build_bathtub() -> Node3D:
 	var root := Node3D.new()
@@ -257,8 +258,10 @@ static func _puff_texture() -> Texture2D:
 		_puff = gt
 	return _puff
 
-func _add_light_bar(bb: AABB) -> void:
+func _add_light_bar(bb: AABB, over_model := false) -> void:
 	var y := bb.end.y + 0.08
+	if over_model:
+		y = bb.end.y - 0.1
 	var red := StandardMaterial3D.new()
 	red.albedo_color = Color(1, 0.1, 0.1)
 	red.emission_enabled = true

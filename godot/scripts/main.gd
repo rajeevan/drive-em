@@ -108,6 +108,9 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 55.0
 	camera.far = 900.0
+	# a far-off near plane gives the depth buffer much more precision near the
+	# ground, so roads, puddles and paths don't flicker on tablet GPUs
+	camera.near = 0.5
 	add_child(camera)
 	camera.make_current()
 	_cam_heading = car.heading
