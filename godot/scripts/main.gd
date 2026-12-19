@@ -202,7 +202,7 @@ func apply_graphics() -> void:
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = [0.6, 0.78, 1.0][q]
 	vp.msaa_3d = Viewport.MSAA_2X if q == 2 else Viewport.MSAA_DISABLED
-	sun.shadow_enabled = q > 0
+	sun.shadow_enabled = q > 0 and OS.get_environment("NOSHADOW") == ""
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = [40.0, 60.0, 110.0][q]
 	environment.glow_enabled = q == 2

@@ -198,6 +198,12 @@ func _ribbon(pts: PackedVector2Array, width: float, y: float, mat: Material) -> 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := width * 0.5
+	var closed := pts.size() > 2 and pts[0].distance_to(pts[pts.size() - 1]) < width
+	if closed:
+		# run a little past the start so the loop has no seam
+		pts = pts.duplicate()
+		pts.append(pts[1])
+		pts.append(pts[2])
 	var l := offset_line(pts, -hw)
 	var r := offset_line(pts, hw)
 	for i in pts.size() - 1:
@@ -208,14 +214,25 @@ func _ribbon(pts: PackedVector2Array, width: float, y: float, mat: Material) -> 
 		st.set_normal(Vector3.UP)
 		for v in [a0, b0, a1, a1, b0, b1]:
 			st.add_vertex(v)
-	# round caps so joins between the loop and branches look smooth
-	for e in [pts[0], pts[pts.size() - 1]]:
-		for k in 16:
-			var a1 := TAU * k / 16.0
-			var a2 := TAU * (k + 1) / 16.0
-			st.add_vertex(Vector3(e.x, y, e.y))
-			st.add_vertex(Vector3(e.x + cos(a2) * hw, y, e.y + sin(a2) * hw))
-			st.add_vertex(Vector3(e.x + cos(a1) * hw, y, e.y + sin(a1) * hw))
+	# round caps so joins between the loop and branches look smooth. They must wind
+	# the same way as the strip: a cap facing down is lit from below (dark) and
+	# fights the strip it overlaps, which flickered. A closed loop needs none.
+	if not closed:
+		var a0 := Vector3(l[0].x, y, l[0].y)
+		var up_sign := signf((Vector3(l[1].x, y, l[1].y) - a0).cross(Vector3(r[0].x, y, r[0].y) - a0).y)
+		for e in [pts[0], pts[pts.size() - 1]]:
+			for k in 16:
+				var a1 := TAU * k / 16.0
+				var a2 := TAU * (k + 1) / 16.0
+				var c := Vector3(e.x, y, e.y)
+				var p1 := Vector3(e.x + cos(a1) * hw, y, e.y + sin(a1) * hw)
+				var p2 := Vector3(e.x + cos(a2) * hw, y, e.y + sin(a2) * hw)
+				if signf((p1 - c).cross(p2 - c).y) != up_sign:
+					var tmp := p1; p1 = p2; p2 = tmp
+				st.set_normal(Vector3.UP)
+				st.add_vertex(c)
+				st.add_vertex(p1)
+				st.add_vertex(p2)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mat
