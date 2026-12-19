@@ -153,38 +153,23 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 			for o in ends:
 				var cx: float = x + f.x * o
 				var cz: float = z + f.y * o
+				var pens := []
 				for c in world.nearby(cx, cz):
 					var p: Vector2 = c.penetration(cx, cz, half_w)
-					if p == Vector2.ZERO:
-						continue
+					if p != Vector2.ZERO:
+						pens.append([p, c])
+				if world.has_method("track_push"):
+					var tp: Vector2 = world.track_push(cx, cz, half_w)
+					if tp != Vector2.ZERO:
+						pens.append([tp, null])
+				for pc in pens:
+					var p: Vector2 = pc[0]
 					x += p.x
 					z += p.y
 					cx += p.x
 					cz += p.y
 					hit = true
-					var n := p / maxf(p.length(), 1e-4)
-					var v := f * speed
-					var vn := v.dot(n)
-					if vn >= 0.0:
-						continue
-					var head_on := -vn / maxf(absf(speed), 0.01)
-					if head_on > 0.8 and absf(speed) > 7.0:
-						if absf(speed) > bump:
-							bump = absf(speed)
-							last_hit = c
-							bump_dir = n
-						speed = -speed * 0.3
-					else:
-						# keep the part of the speed along the wall and turn the nose to follow it
-						speed *= 1.0 - head_on * 0.75
-						var t := v - n * vn
-						if t.length() > 0.2 and head_on < 0.85:
-							var along := atan2(t.x, t.y) if speed >= 0.0 else atan2(-t.x, -t.y)
-							heading = lerp_angle(heading, along, minf(1.0, dt * 5.0 * (1.0 - head_on)))
-							move_heading = lerp_angle(move_heading, along, minf(1.0, dt * 5.0 * (1.0 - head_on)))
-						if head_on > 0.5 and absf(speed) > 3.0 and touch_cooldown <= 0.0:
-							touch = maxf(touch, absf(speed))
-							last_hit = c
+					bump = maxf(bump, _contact(p, pc[1], f, dt))
 			if not hit:
 				break
 		var e: float = world.HALF - half_w - 0.6
@@ -228,6 +213,32 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 		hop_vel = minf(3.0 + bump * 0.35, 8.0)
 		bump_cooldown = 0.35
 		return bump
+	return 0.0
+
+## Something pushed the car out by p: slide along it, or bounce if it was a fast head-on hit.
+func _contact(p: Vector2, c, f: Vector2, dt: float) -> float:
+	var n := p / maxf(p.length(), 1e-4)
+	var v := f * speed
+	var vn := v.dot(n)
+	if vn >= 0.0:
+		return 0.0
+	var head_on := -vn / maxf(absf(speed), 0.01)
+	if head_on > 0.8 and absf(speed) > 7.0:
+		var b := absf(speed)
+		last_hit = c
+		bump_dir = n
+		speed = -speed * 0.3
+		return b
+	# keep the part of the speed along the wall and turn the nose to follow it
+	speed *= 1.0 - head_on * 0.75
+	var t := v - n * vn
+	if t.length() > 0.2 and head_on < 0.85:
+		var along := atan2(t.x, t.y) if speed >= 0.0 else atan2(-t.x, -t.y)
+		heading = lerp_angle(heading, along, minf(1.0, dt * 5.0 * (1.0 - head_on)))
+		move_heading = lerp_angle(move_heading, along, minf(1.0, dt * 5.0 * (1.0 - head_on)))
+	if head_on > 0.5 and absf(speed) > 3.0 and touch_cooldown <= 0.0:
+		touch = maxf(touch, absf(speed))
+		last_hit = c
 	return 0.0
 
 func launch(up_speed: float) -> void:

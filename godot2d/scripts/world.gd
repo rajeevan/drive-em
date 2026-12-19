@@ -65,14 +65,38 @@ var _chunks := {}            # Vector2i -> {band -> {page -> MeshQuads}}
 static var shadows: CanvasGroup
 var _material: ShaderMaterial
 
-func generate(seed_value := 7) -> void:
+## Which map: "town" (open world), "safari" or "jungle" (tracks with branches).
+var map_id := "town"
+var title := "Toy Town"
+## Run maps: the drivable paths (polylines), how wide they are, and fun things on them.
+var paths: Array = []        # PackedVector2Array each
+var track_w := 12.0
+var splash_puddles: Array = []   # {p, r, mud}
+var leaf_piles: Array = []       # {p, r}
+var finish := {}                 # {p: Vector2, dir: Vector2}
+var run_loop := PackedVector2Array()
+var run_branches: Array = []     # {pts, from, to, kind}
+var run_zone := GameData.Zone.SAFARI
+var _segs: Array = []            # [a, b]
+var _seg_grid := {}
+
+const MAPS := ["town", "safari", "jungle"]
+const MAP_TITLES := {"town": "Toy Town", "safari": "Safari Run", "jungle": "Jungle Run"}
+
+func generate(seed_value := 7, which := "town") -> void:
 	rng.seed = seed_value
+	map_id = which if MAPS.has(which) else "town"
+	title = MAP_TITLES[map_id]
 	Baked.ensure_loaded()
 	_material = Baked.material()
 	shadows = CanvasGroup.new()
 	shadows.z_index = Z_SHADOW
 	shadows.self_modulate = Color(1, 1, 1, 0.3)
 	add_child(shadows)
+	if map_id != "town":
+		RunTrack.new().build(self, map_id)
+		_flush()
+		return
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Baked.DIR + "layout.json"))
 	_build_ground()
 	_load_features(layout)
@@ -389,6 +413,69 @@ static func push_radius(key: String, s: float) -> float:
 	var fp := Baked.footprint(key, s)
 	return clampf((fp.size.x + fp.size.y) * 0.25, 0.4, 2.0)
 
+func zone_at(x: float, z: float) -> int:
+	return GameData.zone_at(x, z) if map_id == "town" else run_zone
+
+func is_run() -> bool:
+	return map_id != "town"
+
+## Run maps: remembers a path for the "stay on the track" walls and the map.
+func add_path(pts: PackedVector2Array) -> void:
+	paths.append(pts)
+	for i in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var idx := _segs.size()
+		_segs.append([a, b])
+		var lo := a.min(b) - Vector2.ONE * (track_w + 4.0)
+		var hi := a.max(b) + Vector2.ONE * (track_w + 4.0)
+		for gx in range(floori(lo.x / CELL), floori(hi.x / CELL) + 1):
+			for gz in range(floori(lo.y / CELL), floori(hi.y / CELL) + 1):
+				var k := Vector2i(gx, gz)
+				if not _seg_grid.has(k):
+					_seg_grid[k] = []
+				_seg_grid[k].append(idx)
+
+## Nearest point on any path, and how far away it is.
+func nearest_on_track(p: Vector2) -> Array:
+	var best_d := INF
+	var best := p
+	var cand: Array = _seg_grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)), _EMPTY)
+	if cand.is_empty():
+		cand = range(_segs.size())
+	for i in cand:
+		var a: Vector2 = _segs[i][0]
+		var b: Vector2 = _segs[i][1]
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		var d := p.distance_squared_to(q)
+		if d < best_d:
+			best_d = d
+			best = q
+	return [best, sqrt(best_d)]
+
+func distance_to_track(p: Vector2) -> float:
+	return nearest_on_track(p)[1]
+
+## Run maps: a soft wall at the edge of the track (the verge is still drivable).
+func track_push(x: float, z: float, r: float) -> Vector2:
+	if paths.is_empty():
+		return Vector2.ZERO
+	var p := Vector2(x, z)
+	var nd: Array = nearest_on_track(p)
+	var allowed := track_w * 0.5 + 1.8 - r
+	var d: float = nd[1]
+	if d <= allowed:
+		return Vector2.ZERO
+	return ((nd[0] as Vector2) - p) / maxf(d, 0.001) * (d - allowed)
+
+func add_bump(p: Vector2, r: float) -> void:
+	var b := {"p": p, "r": r}
+	bumps.append(b)
+	var k := Vector2i(floori(p.x / CELL), floori(p.y / CELL))
+	if not bump_grid.has(k):
+		bump_grid[k] = []
+	bump_grid[k].append(b)
+
 # ------------------------------------------------------------------ stars
 
 func _near_any(p: Vector2, arr: Array, d: float) -> bool:
@@ -399,6 +486,13 @@ func _near_any(p: Vector2, arr: Array, d: float) -> bool:
 
 ## A random free spot for a star: mostly on roads, sometimes off-road.
 func random_star_spot(avoid: Array) -> Vector2:
+	if is_run():
+		for _i in 400:
+			var path: PackedVector2Array = pick(paths)
+			var p: Vector2 = path[rng.randi() % path.size()] + Vector2(range_f(-3, 3), range_f(-3, 3))
+			if not _near_any(p, avoid, 25.0) and not blocked(p.x, p.y, 2.0):
+				return p
+		return paths[0][0]
 	for _i in 400:
 		var p: Vector2
 		if rng.randf() < 0.7:

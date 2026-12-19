@@ -1,0 +1,87 @@
+class_name MapPicker
+extends Control
+## "Where shall we drive?" Big picture cards to choose the map at the start.
+
+signal picked(map_id: String)
+
+const CARDS := [
+	["town", "Toy Town", "Drive anywhere!", Color("5cc46b")],
+	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
+	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
+]
+
+var current := "town"
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build()
+
+func _process(_d: float) -> void:
+	size = get_viewport_rect().size
+	position = Vector2.ZERO
+
+func _build() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.1, 0.18, 0.3, 0.78)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 30)
+	add_child(box)
+	var title := Label.new()
+	title.text = "Where shall we drive?"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_outline_color", Color(0.1, 0.1, 0.2))
+	title.add_theme_constant_override("outline_size", 10)
+	box.add_child(title)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 28)
+	box.add_child(row)
+	for c in CARDS:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(340, 360)
+		b.focus_mode = Control.FOCUS_NONE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = c[3]
+		sb.set_corner_radius_all(28)
+		sb.border_color = Color.WHITE if c[0] == current else Color(1, 1, 1, 0.35)
+		sb.set_border_width_all(8 if c[0] == current else 4)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+		b.add_theme_stylebox_override("focus", sb)
+		var pressed := sb.duplicate() as StyleBoxFlat
+		pressed.bg_color = (c[3] as Color).lightened(0.2)
+		b.add_theme_stylebox_override("pressed", pressed)
+		var inner := VBoxContainer.new()
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left = 16; inner.offset_right = -16; inner.offset_top = 16; inner.offset_bottom = -16
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_theme_constant_override("separation", 10)
+		b.add_child(inner)
+		var pic := TextureRect.new()
+		var path := "res://assets/previews/%s.png" % c[0]
+		if ResourceLoader.exists(path):
+			pic.texture = load(path)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.custom_minimum_size = Vector2(300, 220)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(pic)
+		for t in [[c[1], 38], [c[2], 22]]:
+			var l := Label.new()
+			l.text = t[0]
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.add_theme_font_size_override("font_size", t[1])
+			l.add_theme_color_override("font_color", Color.WHITE)
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+			l.add_theme_constant_override("outline_size", 6)
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			inner.add_child(l)
+		var id: String = c[0]
+		b.pressed.connect(func(): picked.emit(id))
+		row.add_child(b)

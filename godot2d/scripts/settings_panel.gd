@@ -151,6 +151,12 @@ func _build() -> void:
 	var mode := _row()
 	_toggle(mode, "Free driving", func(): return not settings.police_mode, func(): settings.police_mode = false; _emit("mode"))
 	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; _emit("mode"))
+	var mb := Button.new()
+	mb.text = "Change map"
+	mb.custom_minimum_size = Vector2(260, 70)
+	mb.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	mb.pressed.connect(func(): changed.emit("map"))
+	mode.add_child(mb)
 
 	_section("Engine sound")
 	var eng := _row()

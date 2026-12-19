@@ -9,6 +9,8 @@ const CASES := [[Vector2(1, 0), Vector2(-1, 0)], [Vector2(0, -1), Vector2(0, 1)]
 
 func _init():
 	main = load("res://scenes/main.tscn").instantiate()
+	main.no_picker = true
+	main.force_map = OS.get_environment("MAP") if OS.get_environment("MAP") != "" else "town"
 	root.add_child(main)
 
 func _process(_d):

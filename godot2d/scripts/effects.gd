@@ -87,3 +87,22 @@ func bubbles(p: Vector2) -> void:
 
 func puff(p: Vector2) -> void:
 	_burst(p, CarVisual.puff_texture(), 8, Vector2(2, 5), 0.6, Vector2(0.012, 0.022), [Color(0.85, 0.8, 0.7, 0.7)], 0.0, 6.0)
+
+func leaves(p: Vector2, cols: Array) -> void:
+	if _leaf == null:
+		var img := Image.create(16, 8, false, Image.FORMAT_RGBA8)
+		for y in 8:
+			for x in 16:
+				var d := Vector2((x - 7.5) / 8.0, (y - 3.5) / 4.0).length()
+				img.set_pixel(x, y, Color(1, 1, 1, 1.0 if d < 1.0 else 0.0))
+		_leaf = ImageTexture.create_from_image(img)
+	var e := _burst(View.lifted(p, 1.0), _leaf, 70, Vector2(5, 16), 2.2, Vector2(0.04, 0.07), cols, 300.0, 3.5)
+	e.color_initial_ramp = null
+	var grad := Gradient.new()
+	grad.remove_point(1)
+	grad.set_color(0, cols[0])
+	for i in range(1, cols.size()):
+		grad.add_point(float(i) / (cols.size() - 1), cols[i])
+	e.color_initial_ramp = grad
+
+var _leaf: Texture2D

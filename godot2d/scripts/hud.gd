@@ -381,24 +381,34 @@ func _draw_map(s: float) -> void:
 	var sc := r.size.x / (half * 2.0)
 	var to_map := func(p: Vector2) -> Vector2:
 		return Vector2(r.position.x + (half - p.x) * sc, r.position.y + (half - p.y) * sc)
-	# lands
-	var zone_cols := [Color("7bd389"), Color("ffb3d9"), Color("cdd56f"), Color("9ad45f"), Color("f6e3a1")]
-	draw_rect(Rect2(to_map.call(Vector2(half, half)), Vector2(half, half) * sc), zone_cols[GameData.Zone.CANDY], true)
-	draw_rect(Rect2(to_map.call(Vector2(0, half)), Vector2(half, half) * sc), zone_cols[GameData.Zone.SAFARI], true)
-	draw_rect(Rect2(to_map.call(Vector2(0, 0)), Vector2(half, half) * sc), zone_cols[GameData.Zone.FARM], true)
-	draw_rect(Rect2(to_map.call(Vector2(half, 0)), Vector2(half, half) * sc), zone_cols[GameData.Zone.BEACH], true)
-	draw_rect(Rect2(to_map.call(Vector2(80, 80)), Vector2(160, 160) * sc), zone_cols[GameData.Zone.TOWN], true)
-	for w in world.water_areas:
-		if w is Rect2:
-			var a: Vector2 = to_map.call(w.end)
-			draw_rect(Rect2(a, w.size * sc), Color(0.3, 0.7, 1.0), true)
-		else:
-			draw_circle(to_map.call(w.c), maxf(2.0, w.r * sc), Color(0.3, 0.7, 1.0))
-	for rr in World.ROADS:
-		var lo: float = World.ROADS[0]
-		var hi: float = World.ROADS[-1]
-		draw_line(to_map.call(Vector2(rr, lo)), to_map.call(Vector2(rr, hi)), Color(0.4, 0.42, 0.48), 3 * s)
-		draw_line(to_map.call(Vector2(lo, rr)), to_map.call(Vector2(hi, rr)), Color(0.4, 0.42, 0.48), 3 * s)
+	if world.is_run():
+		draw_rect(r, Color("8fbf6a") if world.map_id == "jungle" else Color("e2cf8a"), true)
+		for pts in world.paths:
+			var mp := PackedVector2Array()
+			for q in pts:
+				mp.append(to_map.call(q))
+			draw_polyline(mp, Color(0.55, 0.38, 0.22), 4 * s)
+		if not world.finish.is_empty():
+			draw_circle(to_map.call(world.finish.p), 5 * s, Color.WHITE)
+	else:
+		# lands
+		var zone_cols := [Color("7bd389"), Color("ffb3d9"), Color("cdd56f"), Color("9ad45f"), Color("f6e3a1")]
+		draw_rect(Rect2(to_map.call(Vector2(half, half)), Vector2(half, half) * sc), zone_cols[GameData.Zone.CANDY], true)
+		draw_rect(Rect2(to_map.call(Vector2(0, half)), Vector2(half, half) * sc), zone_cols[GameData.Zone.SAFARI], true)
+		draw_rect(Rect2(to_map.call(Vector2(0, 0)), Vector2(half, half) * sc), zone_cols[GameData.Zone.FARM], true)
+		draw_rect(Rect2(to_map.call(Vector2(half, 0)), Vector2(half, half) * sc), zone_cols[GameData.Zone.BEACH], true)
+		draw_rect(Rect2(to_map.call(Vector2(80, 80)), Vector2(160, 160) * sc), zone_cols[GameData.Zone.TOWN], true)
+		for w in world.water_areas:
+			if w is Rect2:
+				var a: Vector2 = to_map.call(w.end)
+				draw_rect(Rect2(a, w.size * sc), Color(0.3, 0.7, 1.0), true)
+			else:
+				draw_circle(to_map.call(w.c), maxf(2.0, w.r * sc), Color(0.3, 0.7, 1.0))
+		for rr in World.ROADS:
+			var lo: float = World.ROADS[0]
+			var hi: float = World.ROADS[-1]
+			draw_line(to_map.call(Vector2(rr, lo)), to_map.call(Vector2(rr, hi)), Color(0.4, 0.42, 0.48), 3 * s)
+			draw_line(to_map.call(Vector2(lo, rr)), to_map.call(Vector2(hi, rr)), Color(0.4, 0.42, 0.48), 3 * s)
 	var blink := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 200.0)
 	for p in star_spots:
 		draw_circle(to_map.call(p), 4 * s, Color(1, 0.85, 0.0, blink))

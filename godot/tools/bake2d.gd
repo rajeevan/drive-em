@@ -22,6 +22,20 @@ const PUSHABLES := {
 	"mini-market/shopping-cart": 2.8, "graveyard/hay-bale": 5.0, "graveyard/hay-bale-bundled": 5.0,
 	"city-commercial/detail-parasol-a": 12.0, "city-commercial/detail-parasol-b": 12.0,
 }
+## Extra scenery for the Safari Run and Jungle Run tracks.
+const RUN_MODELS := {
+	"nature/tree_plateau": 6.0, "nature/tree_plateau_fall": 6.0, "nature/tree_palmDetailedTall": 5.0,
+	"nature/tree_palmDetailedShort": 5.0, "nature/cactus_tall": 5.0, "nature/cactus_short": 5.0,
+	"nature/grass_large": 5.0, "nature/grass_leafsLarge": 5.0, "nature/rock_largeC": 5.0, "nature/rock_tallA": 4.0,
+	"nature/rock_tallC": 4.0, "nature/tent_detailedOpen": 5.0, "nature/campfire_logs": 4.0, "nature/log_large": 4.0,
+	"nature/log": 4.0, "nature/stump_round": 5.0, "nature/stump_oldTall": 5.0, "nature/tree_detailed_dark": 6.0,
+	"nature/tree_fat_darkh": 6.0, "nature/tree_default_dark": 6.0, "nature/tree_tall_dark": 6.0,
+	"nature/crops_bambooStageB": 6.0, "nature/plant_bushLargeTriangle": 5.0, "nature/plant_bushDetailed": 5.0,
+	"nature/plant_flatTall": 5.0, "nature/mushroom_redGroup": 5.0, "nature/mushroom_tanGroup": 5.0,
+	"nature/statue_head": 5.0, "nature/statue_columnDamaged": 5.0, "nature/statue_obelisk": 5.0,
+	"nature/lily_large": 5.0, "nature/plant_bushLarge": 5.0, "nature/tree_palmTall": 5.0, "nature/tree_palmBend": 5.0,
+	"nature/rock_largeA": 5.0, "nature/rock_largeB": 5.0, "nature/rock_smallA": 4.0, "nature/mushroom_red": 5.0,
+}
 const BILLBOARDS := {"platformer/star": 9.0, "platformer/heart": 5.5}
 const ANIMAL_SCALE := 2.2
 
@@ -45,6 +59,9 @@ func _run() -> void:
 	var models := _export_layout()
 	for key in PUSHABLES:
 		models[key] = PUSHABLES[key]
+	for key in RUN_MODELS:
+		if not models.has(key):
+			models[key] = RUN_MODELS[key]
 	var t0 := Time.get_ticks_msec()
 	var n := 0
 	for key in models:

@@ -42,14 +42,24 @@ var _stall := 0.0
 var _backup := 0.0
 ## Set by automated tests to drive without touch input: Vector2(steer, throttle).
 var test_input = null
+## The map picker shows once when the game starts; after choosing a new map the
+## scene reloads straight into it.
+static var skip_picker := false
+var picker: MapPicker
+## Tests set this before adding the scene, to skip the picker.
+var no_picker := false
+## Tests can pick the map before adding the scene.
+var force_map := ""
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	settings.load_settings()
+	if force_map != "":
+		settings.map = force_map
 	RenderingServer.set_default_clear_color(Color("5fb86a"))
 	world = World.new()
 	add_child(world)
-	world.generate(7)
+	world.generate(7, settings.map)
 	effects = Effects.new()
 	add_child(effects)
 	extras = Extras.new()
@@ -60,6 +70,14 @@ func _ready() -> void:
 	add_child(visual)
 	car.x = 0.0
 	car.z = -4.0
+	if world.is_run():
+		var f: Dictionary = world.finish
+		var d: Vector2 = f.dir
+		var p: Vector2 = world.nearest_on_track(f.p - d * 6.0)[0]
+		car.x = p.x
+		car.z = p.y
+		car.heading = atan2(d.x, d.y)
+		car.move_heading = car.heading
 	_build_car()
 
 	camera = Camera2D.new()
@@ -105,10 +123,44 @@ func _ready() -> void:
 	engine.set_kind(settings.engine_for_car())
 	engine.start(true)
 	_set_police(settings.police_mode)
-	_switch_zone_audio(GameData.zone_at(car.x, car.z))
-	hud.zone_name = GameData.ZONE_LABELS[GameData.Zone.TOWN]
+	_switch_zone_audio(world.zone_at(car.x, car.z))
+	hud.zone_name = world.title if world.is_run() else GameData.ZONE_LABELS[GameData.Zone.TOWN]
 	hud.zone_time = 3.0
 	_make_thumbnails()
+	if not skip_picker and not no_picker:
+		_open_picker()
+	skip_picker = false
+
+## Police chase only lives in the town.
+func _police_on() -> bool:
+	return settings.police_mode and not world.is_run()
+
+# ------------------------------------------------------------------ map picker
+
+func _open_picker() -> void:
+	if picker != null:
+		return
+	_paused = true
+	picker = MapPicker.new()
+	picker.current = settings.map
+	ui_layer.add_child(picker)
+	picker.picked.connect(_on_map_picked)
+	hud.visible = false
+
+func _on_map_picked(id: String) -> void:
+	sfx.play("click", 0.7)
+	if id == settings.map:
+		picker.queue_free()
+		picker = null
+		_paused = false
+		hud.visible = true
+		hud.zone_name = world.title
+		hud.zone_time = 3.0
+		return
+	settings.map = id
+	settings.save()
+	skip_picker = true
+	get_tree().reload_current_scene()
 
 ## Smooth edges on fast tablets; plain is already light.
 func apply_graphics() -> void:
@@ -117,7 +169,7 @@ func apply_graphics() -> void:
 
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
-	var police := settings.police_mode
+	var police := _police_on()
 	var key: String = "car:police" if police else "car:" + str(entry.id)
 	var can_paint: bool = entry.get("paint", false) and not police
 	visual.build(key, settings.colour, can_paint, police)
@@ -131,6 +183,7 @@ func _build_car() -> void:
 
 func _set_police(on: bool) -> void:
 	settings.police_mode = on
+	on = _police_on()
 	_build_car()
 	extras.set_police(on, car.x, car.z)
 	hud.police = on
@@ -150,9 +203,14 @@ func _switch_zone_audio(z: int) -> void:
 	_music_zone = z
 	var names := ["town", "candy", "safari", "farm", "beach"]
 	var amb := ["amb_town", "amb_chimes", "amb_forest", "amb_farm", "amb_beach"]
-	music.stream = _music_streams[names[z]]
+	var m: String = names[z]
+	var a: String = amb[z]
+	if world.is_run():
+		m = "safari"
+		a = "amb_forest" if world.map_id == "jungle" else "amb_farm"
+	music.stream = _music_streams[m]
 	music.play()
-	ambience.stream = _amb_streams[amb[z]]
+	ambience.stream = _amb_streams[a]
 	ambience.play()
 
 # ------------------------------------------------------------------ frame
@@ -236,7 +294,7 @@ func _process(delta: float) -> void:
 	hud.car_pos = Vector2(car.x, car.z)
 	hud.car_heading = car.heading
 	hud.star_spots = extras.star_positions()
-	hud.robber_pos = extras.robber_lane_pos() if settings.police_mode else null
+	hud.robber_pos = extras.robber_lane_pos() if _police_on() else null
 
 	_save_timer -= dt
 	if _save_timer < 0.0:
@@ -299,7 +357,7 @@ func _update_camera(dt: float, snap := false) -> void:
 # ------------------------------------------------------------------ events
 
 func _on_horn() -> void:
-	if settings.police_mode:
+	if _police_on():
 		sfx.play("horn_beep")
 	else:
 		sfx.horn()
@@ -335,7 +393,7 @@ func _on_fun(kind: String, pos: Vector2, data: Variant) -> void:
 			sfx.play("splash", 0.8)
 			var c: int = data
 			_painted = c
-			if GameData.car_by_id(settings.car_id).get("paint", false) and not settings.police_mode:
+			if GameData.car_by_id(settings.car_id).get("paint", false) and not _police_on():
 				visual.set_paint(c)
 			visual.flash(GameData.COLOURS[c])
 		"wash":
@@ -343,7 +401,7 @@ func _on_fun(kind: String, pos: Vector2, data: Variant) -> void:
 			sfx.play("splash", 0.6, 1.3)
 			_painted = -1
 			var entry := GameData.car_by_id(settings.car_id)
-			if entry.get("paint", false) and not settings.police_mode:
+			if entry.get("paint", false) and not _police_on():
 				visual.set_paint(settings.colour)
 			visual.flash(Color(0.8, 0.95, 1.0))
 		"ramp":
@@ -372,9 +430,25 @@ func _on_fun(kind: String, pos: Vector2, data: Variant) -> void:
 			sfx.play("laugh2", 0.5, 1.15)
 		"zone":
 			var z: int = data
-			hud.zone_name = GameData.ZONE_LABELS[z]
-			hud.zone_time = 2.5
+			if not world.is_run():
+				hud.zone_name = GameData.ZONE_LABELS[z]
+				hud.zone_time = 2.5
 			_switch_zone_audio(z)
+		"puddle":
+			var mud: bool = data
+			sfx.play("splash", 0.85, randf_range(0.85, 1.05) if mud else randf_range(1.0, 1.2), 0.25)
+		"leaves":
+			sfx.play("swoosh", 0.7, randf_range(0.8, 1.0), 0.3)
+			sfx.play("whoosh", 0.3, 1.4, 0.3)
+		"lap":
+			var n: int = data
+			sfx.play("levelup", 0.9)
+			hud.message = "Lap %d! Well done!" % n
+			hud.message_time = 3.0
+			effects.confetti(pos, 120)
+		"rival":
+			sfx.play("horn_beep", 0.5, 1.3, 1.5)
+			sfx.play("laugh2", 0.4, 1.3, 1.5)
 
 func _animal_sound(kind: String) -> void:
 	match kind:
@@ -443,7 +517,10 @@ func _on_setting_changed(what: String) -> void:
 				_make_thumbnails()
 		"mode":
 			_set_police(settings.police_mode)
-			sfx.play("siren_short" if settings.police_mode else "door", 0.6)
+			sfx.play("siren_short" if _police_on() else "door", 0.6)
+		"map":
+			_close_settings()
+			_open_picker()
 		"engine":
 			engine.set_kind(settings.engine_for_car())
 			engine.start(true)
@@ -463,7 +540,9 @@ func _on_setting_changed(what: String) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			if panel != null:
+			if picker != null:
+				_on_map_picked(settings.map)
+			elif panel != null:
 				_close_settings()
 			else:
 				_open_settings()

@@ -19,6 +19,8 @@ var music_on := true
 var pretty := false
 ## Off: north stays up and the car turns on screen (kinder on the eyes). On: the map turns with the car.
 var turn_view := false
+## Which map: "town", "safari" or "jungle".
+var map := "town"
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -38,11 +40,14 @@ func load_settings() -> void:
 	music_on = cf.get_value("s", "music_on", music_on)
 	pretty = cf.get_value("s", "pretty", pretty)
 	turn_view = cf.get_value("s", "turn_view", turn_view)
+	map = cf.get_value("s", "map", map)
+	if not map in ["town", "safari", "jungle"]:
+		map = "town"
 
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
-			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view"]:
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "map"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 
