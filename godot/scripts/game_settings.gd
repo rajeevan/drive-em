@@ -17,6 +17,16 @@ var total_stars := 0
 var unlock_all := false
 var music_on := true
 var pretty := false
+## Off: north stays up and the car turns on screen (kinder on the eyes). On: the map turns with the car.
+var turn_view := false
+## City Rider: a low camera close behind the car, looking far ahead (the map turns too).
+var rider_view := false
+## Graphics: -1 auto, 0 low, 1 medium, 2 high. Auto starts at medium and steps
+## down by itself (auto_level) if the game runs slowly on this device.
+var quality := -1
+var auto_level := 1
+## Which map: "town", "safari" or "jungle".
+var map := "town"
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -35,13 +45,23 @@ func load_settings() -> void:
 	unlock_all = cf.get_value("s", "unlock_all", unlock_all)
 	music_on = cf.get_value("s", "music_on", music_on)
 	pretty = cf.get_value("s", "pretty", pretty)
+	turn_view = cf.get_value("s", "turn_view", turn_view)
+	rider_view = cf.get_value("s", "rider_view", rider_view)
+	quality = cf.get_value("s", "quality", quality)
+	auto_level = cf.get_value("s", "auto_level", auto_level)
+	map = cf.get_value("s", "map", map)
+	if not map in ["town", "safari", "jungle"]:
+		map = "town"
 
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
-			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty"]:
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
+
+func effective_quality() -> int:
+	return clampi(auto_level if quality < 0 else quality, 0, 2)
 
 func is_unlocked(car: Dictionary) -> bool:
 	return unlock_all or total_stars >= int(car.stars)

@@ -11,6 +11,7 @@ var model: Node3D
 var front_wheels: Array = []
 var back_wheels: Array = []
 var paint_mats: Array = []
+var width := 2.0
 ## Plain body materials of the newer models, recoloured directly.
 var paint_std: Array = []
 var brake_lamps: Array = []
@@ -120,6 +121,7 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	set_paint(colour_index if can_paint else -1)
 	var bb := _model_aabb()
 	length = bb.size.z
+	width = bb.size.x
 	if want_len <= 0.0:
 		_add_lamps(bb)   # newer models have their own lamps
 	_add_smoke(bb)

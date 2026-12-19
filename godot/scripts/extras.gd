@@ -46,12 +46,16 @@ func setup(w: World, fx: Effects) -> void:
 	_build_ramps()
 	_build_boosters()
 	_build_puddles()
-	_build_car_wash()
+	if not world.car_wash.is_empty():
+		_build_car_wash()
 	_build_hearts()
 	_build_balloons()
 	_build_crossers()
 	_build_wanderers()
 	_build_robber()
+	_build_loose()
+	if world.is_run():
+		_build_run()
 	spawn_stars()
 
 # ------------------------------------------------------------------ building
@@ -323,7 +327,7 @@ func _play(ap: AnimationPlayer, a: String) -> void:
 
 func _build_crossers() -> void:
 	for path in world.animal_paths:
-		var model := "cube-pets/animal-chick" if path.kind == "chick" else "cube-pets/animal-penguin"
+		var model := "cube-pets/animal-" + str(path.kind)
 		var na := _animal(model, 1.4)
 		crossers.append({"node": na[0], "anim": na[1], "path": path, "t": rng.randf(), "dir": 1, "wait": rng.randf() * 3.0,
 			"hop": 0.0, "hop_v": 0.0, "cool": 0.0, "flee": Vector2.ZERO, "kind": path.kind})
@@ -457,7 +461,7 @@ func update(dt: float, car: CarPhysics) -> void:
 	var cz := car.z
 	var cp := Vector2(cx, cz)
 
-	var z := GameData.zone_at(cx, cz)
+	var z := world.zone_at(cx, cz)
 	if z != zone:
 		zone = z
 		fun.emit("zone", Vector3(cx, 0, cz), z)
@@ -542,9 +546,11 @@ func update(dt: float, car: CarPhysics) -> void:
 	for br in _brushes:
 		br.rotation.y += dt * 8.0
 	var w: Dictionary = world.car_wash
-	var along: float = (cx - w.x) * w.dx + (cz - w.z) * w.dz
-	var across: float = (cx - w.x) * w.dz + (cz - w.z) * w.dx
-	var in_wash: bool = absf(along) < 3.0 and absf(across) < World.ROAD_W * 0.5
+	var in_wash := false
+	if not w.is_empty():
+		var along: float = (cx - w.x) * w.dx + (cz - w.z) * w.dz
+		var across: float = (cx - w.x) * w.dz + (cz - w.z) * w.dx
+		in_wash = absf(along) < 3.0 and absf(across) < World.ROAD_W * 0.5
 	if in_wash and not _in_wash:
 		effects.bubbles(Vector3(cx, 0, cz))
 		fun.emit("wash", Vector3(cx, 0, cz), null)
@@ -574,6 +580,9 @@ func update(dt: float, car: CarPhysics) -> void:
 
 	_update_crossers(dt, car)
 	_update_wanderers(dt, car)
+	_update_loose(dt, car)
+	if world.is_run():
+		_update_run(dt, car)
 
 	if police:
 		_update_robber(dt, cx, cz)
@@ -669,3 +678,309 @@ func _update_wanderers(dt: float, car: CarPhysics) -> void:
 		var node: Node3D = w.node
 		node.position = Vector3(pos.x, w.hop, pos.y)
 		node.rotation.y = w.heading
+
+# ------------------------------------------------------------------ loose things
+
+const CAR_MASS := 8.0
+var loose: Array = []          # {node, pos, vel, rot, spin, hop, hop_v, r, w, awake, key}
+var _push_sound_cd := 0.0
+
+func _build_loose() -> void:
+	for p in world.pushables:
+		var n := _model(p.key, p.s)
+		n.position = Vector3(p.pos.x, 0, p.pos.y)
+		n.rotation.y = p.rot
+		var weight: float = World.PUSH_KINDS.get(p.key, 1.0)
+		loose.append({"node": n, "pos": p.pos, "vel": Vector2.ZERO, "rot": float(p.rot), "spin": 0.0,
+			"hop": 0.0, "hop_v": 0.0, "r": world.push_radius(p.key, p.s), "w": weight, "key": p.key, "awake": false})
+
+func _hop_l(a: Dictionary, dt: float) -> void:
+	if a.hop > 0.0 or a.hop_v > 0.0:
+		a.hop_v -= 20.0 * dt
+		a.hop += a.hop_v * dt
+		if a.hop < 0.0:
+			a.hop = 0.0; a.hop_v = 0.0
+
+func _update_loose(dt: float, car: CarPhysics) -> void:
+	var cp := Vector2(car.x, car.z)
+	var f := Vector2(sin(car.heading), cos(car.heading))
+	var cv := f * car.speed
+	var ends := [cp + f * (car.half_len - car.half_w), cp - f * (car.half_len - car.half_w)]
+	_push_sound_cd -= dt
+	for o in loose:
+		var pos: Vector2 = o.pos
+		var near := pos.distance_squared_to(cp) < 100.0
+		if not near and not o.awake:
+			continue
+		if near and car.hop < 1.2:
+			for e in ends:
+				var d: float = pos.distance_to(e)
+				var min_d: float = car.half_w + o.r
+				if d < min_d:
+					var n: Vector2 = (pos - e) / maxf(d, 0.01)
+					pos += n * (min_d - d)
+					var rel: float = (cv - o.vel).dot(n)
+					if rel > 0.3:
+						var w: float = o.w
+						var j := rel * 1.5 / (1.0 / CAR_MASS + 1.0 / w)
+						o.vel = o.vel + n * j / w + cv * 0.15
+						o.spin += rng.randf_range(-5.0, 5.0) * rel / (w * 4.0)
+						o.hop_v = maxf(o.hop_v, minf(rel * 0.45, 6.0) / sqrt(w))
+						car.speed -= f.dot(n) * j / CAR_MASS
+						o.awake = true
+						if _push_sound_cd <= 0.0:
+							_push_sound_cd = 0.15
+							fun.emit("push", Vector3(pos.x, 0, pos.y), {"key": o.key, "speed": rel})
+		if o.awake:
+			pos += o.vel * dt
+			o.vel *= exp(-2.2 * dt)
+			o.rot += o.spin * dt
+			o.spin *= exp(-2.5 * dt)
+			for c in world.nearby(pos.x, pos.y):
+				var p: Vector2 = c.penetration(pos.x, pos.y, o.r)
+				if p != Vector2.ZERO:
+					pos += p
+					var n := p.normalized()
+					var vn: float = o.vel.dot(n)
+					if vn < 0.0:
+						o.vel -= n * vn * 1.6
+			var e2: float = World.HALF - o.r - 0.5
+			pos = pos.clamp(Vector2(-e2, -e2), Vector2(e2, e2))
+			if near:
+				for e in ends:
+					var d2: float = pos.distance_to(e)
+					var md: float = car.half_w + o.r
+					if d2 < md - 0.05:
+						var n2: Vector2 = (e - pos) / maxf(d2, 0.01)
+						if o.w < 1.5:
+							var side := Vector2(-f.y, f.x)
+							var sgn := 1.0 if (pos - e).dot(side) >= 0.0 else -1.0
+							pos += side * sgn * (md - d2)
+							o.vel = o.vel + side * sgn * maxf(absf(car.speed), 2.0) * 0.6
+						else:
+							car.x += n2.x * (md - d2)
+							car.z += n2.y * (md - d2)
+							var into := f.dot(-n2) * car.speed
+							if into > 0.0:
+								car.speed *= 0.6
+			_hop_l(o, dt)
+			if o.vel.length_squared() < 0.01 and absf(o.spin) < 0.05 and o.hop <= 0.0:
+				o.vel = Vector2.ZERO
+				o.spin = 0.0
+				o.awake = false
+			o.pos = pos
+			var node: Node3D = o.node
+			node.position = Vector3(pos.x, o.hop, pos.y)
+			node.rotation.y = o.rot
+			# a little tumble while flying
+			node.rotation.x = clampf(o.hop * 0.25, 0.0, 0.6) * signf(o.spin)
+		else:
+			o.pos = pos
+			(o.node as Node3D).position = Vector3(pos.x, 0.0, pos.y)
+
+# ------------------------------------------------------------------ run maps (safari / jungle)
+
+var laps := 0
+var _armed := false
+var _in_puddle := -1
+var _pile_nodes: Array = []
+var rival: Dictionary = {}
+const LEAF_COLOURS := [Color("c9772e"), Color("d9a54a"), Color("b24f35"), Color("8d5a33"), Color("8fa64a"), Color("c99b48")]
+
+func _leaf_mesh() -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts := [Vector3(0, 0, 0.5), Vector3(0.22, 0, 0.0), Vector3(0, 0, -0.5), Vector3(-0.22, 0, 0.0)]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3.UP)
+		st.add_vertex(pts[i])
+	var m := st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.surface_set_material(0, mat)
+	return m
+
+func _leaf_multimesh(items: Array) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _leaf_mesh()
+	mm.instance_count = items.size()
+	for i in items.size():
+		var it: Array = items[i]
+		var p: Vector2 = it[0]
+		var b := Basis(Vector3.UP, it[1]).scaled(Vector3.ONE * float(it[2]))
+		b = Basis(Vector3(1, 0, 0), rng.randf_range(-0.3, 0.3)) * b
+		mm.set_instance_transform(i, Transform3D(b, Vector3(p.x, float(it[4]), p.y)))
+		mm.set_instance_color(i, it[3])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mmi
+
+func _build_run() -> void:
+	for pd in world.splash_puddles:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var dir: Vector2 = pd.dir
+		var n := Vector2(-dir.y, dir.x)
+		var ring := []
+		for i in 22:
+			var a := TAU * i / 22.0
+			var rr: float = pd.r * (1.0 + 0.18 * sin(a * 3.0 + pd.p.x) + 0.1 * cos(a * 5.0 + pd.p.y))
+			ring.append(pd.p + dir * cos(a) * rr * 1.3 + n * sin(a) * rr * 0.8)
+		for i in 22:
+			var a2: Vector2 = ring[i]
+			var b2: Vector2 = ring[(i + 1) % 22]
+			for v in [pd.p, b2, a2]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(Vector3(v.x, 0.07, v.y))
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/water.gdshader")
+		if pd.mud:
+			m.set_shader_parameter("deep", Color(0.33, 0.23, 0.14))
+			m.set_shader_parameter("shallow", Color(0.45, 0.33, 0.2))
+		else:
+			m.set_shader_parameter("deep", Color(0.3, 0.46, 0.55))
+			m.set_shader_parameter("shallow", Color(0.48, 0.64, 0.7))
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		if not pd.mud and world.map_id == "jungle" and rng.randf() < 0.5:
+			var lily := _model("nature/lily_large", 2.5)
+			var lp: Vector2 = pd.p + n * pd.r * 0.4
+			lily.position = Vector3(lp.x, 0.05, lp.y)
+			lily.rotation.y = rng.randf() * TAU
+	# fallen leaves all along the track, and big piles to drive through
+	var items := []
+	var n_loose: int = [250, 450, 700][clampi(world.quality, 0, 2)] if world.map_id == "jungle" else [150, 260, 380][clampi(world.quality, 0, 2)]
+	for i in n_loose:
+		var pts: PackedVector2Array = world.paths[rng.randi() % world.paths.size()]
+		var p: Vector2 = pts[rng.randi() % pts.size()] + Vector2(rng.randf_range(-7, 7), rng.randf_range(-7, 7))
+		items.append([p, rng.randf() * TAU, rng.randf_range(0.7, 1.1), LEAF_COLOURS[rng.randi() % LEAF_COLOURS.size()], 0.08])
+	_leaf_multimesh(items)
+	for pile in world.leaf_piles:
+		var pi := []
+		for k in 90:
+			var a := rng.randf() * TAU
+			var d: float = sqrt(rng.randf()) * pile.r
+			var h: float = 0.1 + (1.0 - d / pile.r) * 0.7 * rng.randf()
+			pi.append([pile.p + Vector2(cos(a), sin(a)) * d, rng.randf() * TAU, rng.randf_range(0.8, 1.2), LEAF_COLOURS[rng.randi() % LEAF_COLOURS.size()], h])
+		var node := _leaf_multimesh(pi)
+		_pile_nodes.append({"node": node, "p": pile.p, "r": pile.r, "gone": false, "back": 0.0})
+	_build_rival()
+
+func _build_rival() -> void:
+	var v := CarVisual.new()
+	add_child(v)
+	v.build({"model": GameData.ROBBER_MODEL, "paint": false}, -1)
+	rival = {"visual": v, "phys": CarPhysics.new(), "route": world.run_loop, "i": 6.0, "branch": -1,
+		"speed": 0.0, "heading": 0.0, "laugh": 6.0, "pos": world.run_loop[6]}
+
+func _update_run(dt: float, car: CarPhysics) -> void:
+	var cp := Vector2(car.x, car.z)
+	var inside := -1
+	for i in world.splash_puddles.size():
+		var pd: Dictionary = world.splash_puddles[i]
+		if cp.distance_to(pd.p) < pd.r + 0.6:
+			inside = i
+	if inside >= 0 and inside != _in_puddle and car.hop < 0.4 and absf(car.speed) > 1.0:
+		var pd: Dictionary = world.splash_puddles[inside]
+		var col := Color(0.42, 0.3, 0.18) if pd.mud else Color(0.62, 0.78, 0.86)
+		var c3 := Vector3(cp.x, 0, cp.y)
+		effects.splash(c3, col)
+		effects.splash(c3 + Vector3(sin(car.heading), 0, cos(car.heading)) * 1.5, col.lightened(0.2))
+		car.speed *= 0.85
+		fun.emit("puddle", c3, pd.mud)
+	_in_puddle = inside
+	for pile in _pile_nodes:
+		if pile.gone:
+			if time > pile.back:
+				pile.gone = false
+				pile.node.visible = true
+			continue
+		if cp.distance_to(pile.p) < pile.r + 1.0 and absf(car.speed) > 2.0 and car.hop < 1.0:
+			pile.gone = true
+			pile.back = time + 25.0
+			pile.node.visible = false
+			effects.leaves(Vector3(pile.p.x, 0, pile.p.y), LEAF_COLOURS)
+			fun.emit("leaves", Vector3(pile.p.x, 0, pile.p.y), null)
+	var fin: Vector2 = world.finish.p
+	var dfin := cp.distance_to(fin)
+	if dfin > 120.0:
+		_armed = true
+	if _armed and dfin < world.track_w * 0.5 + 2.0:
+		_armed = false
+		laps += 1
+		effects.confetti(Vector3(cp.x, 0, cp.y), 120)
+		fun.emit("lap", Vector3(cp.x, 0, cp.y), laps)
+	_update_rival(dt, car)
+
+func _update_rival(dt: float, car: CarPhysics) -> void:
+	var r := rival
+	var cp := Vector2(car.x, car.z)
+	var d: float = (r.pos as Vector2).distance_to(cp)
+	var target := (8.0 if d > 80.0 else (15.5 if d < 30.0 else 13.0)) * car.speed_scale
+	r.speed += (target - r.speed) * minf(1.0, dt * 1.2)
+	var route: PackedVector2Array = r.route
+	var move: float = r.speed * dt
+	while move > 0.0:
+		var i := int(r.i)
+		if i >= route.size() - 1:
+			if r.branch >= 0:
+				var b: Dictionary = world.run_branches[r.branch]
+				r.route = world.run_loop
+				r.i = float(b.to)
+				r.branch = -1
+			else:
+				r.i = 0.0
+			route = r.route
+			continue
+		var a: Vector2 = route[i]
+		var bpt: Vector2 = route[i + 1]
+		var seg := a.distance_to(bpt)
+		var frac: float = r.i - i
+		var left := seg * (1.0 - frac)
+		if move < left:
+			r.i += move / maxf(seg, 0.001)
+			move = 0.0
+		else:
+			move -= left
+			r.i = float(i + 1)
+			if r.branch < 0:
+				for bi in world.run_branches.size():
+					if world.run_branches[bi].from == i + 1 and rng.randf() < 0.5:
+						r.branch = bi
+						r.route = world.run_branches[bi].pts
+						r.i = 0.0
+						route = r.route
+						break
+	var i2 := int(r.i)
+	var p0: Vector2 = route[mini(i2, route.size() - 1)]
+	var p1: Vector2 = route[mini(i2 + 1, route.size() - 1)]
+	var t := (p1 - p0).normalized() if p1 != p0 else Vector2(sin(r.heading), cos(r.heading))
+	var lane := Vector2(-t.y, t.x) * 2.2
+	r.pos = p0.lerp(p1, r.i - i2) + lane
+	r.heading = lerp_angle(r.heading, atan2(t.x, t.y), minf(1.0, dt * 6.0))
+	var phys: CarPhysics = r.phys
+	phys.x = r.pos.x
+	phys.z = r.pos.y
+	phys.heading = r.heading
+	phys.speed = r.speed
+	phys.move_heading = r.heading
+	r.visual.update_visual(phys, dt)
+	var dd: float = (r.pos as Vector2).distance_to(cp)
+	if dd < 3.0:
+		var n: Vector2 = (cp - r.pos) / maxf(dd, 0.01)
+		car.x += n.x * (3.0 - dd) * 0.6
+		car.z += n.y * (3.0 - dd) * 0.6
+	r.laugh -= dt
+	if r.laugh <= 0.0:
+		r.laugh = rng.randf_range(6.0, 12.0)
+		if d < 40.0:
+			fun.emit("rival", Vector3(r.pos.x, 0, r.pos.y), null)

@@ -108,3 +108,20 @@ func bubbles(pos: Vector3) -> void:
 	sm.height = 0.7
 	sm.material = m
 	_burst(pos + Vector3(0, 1.0, 0), sm, 40, 2.5, Vector2(1, 4), [Color.WHITE], 1.0, 80.0, Vector2(0.5, 1.6))
+
+## Little leaves flying everywhere (driving through a leaf pile).
+func leaves(pos: Vector3, cols: Array) -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(0.35, 0.2)
+	q.material = _quad_mat
+	_burst(pos + Vector3(0, 0.5, 0), q, 70, 2.4, Vector2(4, 10), cols, -3.0, 75.0, Vector2(0.7, 1.4))
+
+## A small dust puff (driving over a stone).
+func puff(pos: Vector3) -> void:
+	var sm := SphereMesh.new()
+	sm.radius = 0.25
+	sm.height = 0.5
+	sm.radial_segments = 6
+	sm.rings = 3
+	sm.material = _quad_mat
+	_burst(pos + Vector3(0, 0.2, 0), sm, 8, 0.6, Vector2(1, 2.5), [Color(0.85, 0.8, 0.7, 0.7)], 1.0, 60.0)

@@ -36,17 +36,81 @@ var water_areas: Array = []  # Rect2 or {c, r}
 var _batches := {}           # "path|chunk" -> {path, xforms: []}
 ## Every static model placed, as [path, Transform3D, flat] (used by the 2D baker).
 var recorded: Array = []
+var bumps: Array = []        # small stones you can drive over: {p: Vector2, r}
+var bump_grid := {}
+var pushables: Array = []    # {key, pos, rot, s}
+## Loose things the car pushes around: key -> weight
+const PUSH_KINDS := {
+	"car/cone": 1.0, "city-roads/construction-cone": 1.0, "city-roads/construction-barrier": 1.6,
+	"furniture/trashcan": 1.2, "furniture/bench": 1.8, "furniture/loungeChair": 1.5,
+	"furniture/cardboardBoxClosed": 1.0, "furniture/pottedPlant": 1.0, "pirate/crate": 1.3,
+	"pirate/barrel": 1.3, "graveyard/bench": 1.8, "holiday/bench": 1.8, "platformer/crate": 1.3,
+	"mini-market/shopping-cart": 1.2, "graveyard/hay-bale": 2.0, "graveyard/hay-bale-bundled": 2.0,
+	"city-commercial/detail-parasol-a": 1.2, "city-commercial/detail-parasol-b": 1.2,
+}
+## Size of loose things added around the map.
+const PUSH_SCALE := {
+	"car/cone": 1.75, "city-roads/construction-cone": 8.0, "city-roads/construction-barrier": 8.5,
+	"furniture/trashcan": 4.0, "furniture/bench": 5.5, "furniture/loungeChair": 4.3,
+	"furniture/cardboardBoxClosed": 4.6, "furniture/pottedPlant": 3.9, "pirate/crate": 1.1,
+	"pirate/barrel": 0.9, "graveyard/bench": 2.9, "holiday/bench": 2.2, "platformer/crate": 2.2,
+	"mini-market/shopping-cart": 2.8, "graveyard/hay-bale": 5.0, "graveyard/hay-bale-bundled": 5.0,
+	"city-commercial/detail-parasol-a": 12.0, "city-commercial/detail-parasol-b": 12.0,
+}
+## How far scenery is drawn, by quality.
+func view_range() -> float:
+	return [130.0, 180.0, 240.0][clampi(quality, 0, 2)]
+
+## Which map: "town" (open world), "safari" or "jungle" (tracks with branches).
+var map_id := "town"
+var title := "Toy Town"
+var paths: Array = []        # PackedVector2Array each
+var track_w := 12.0
+var splash_puddles: Array = []   # {p, r, mud, dir}
+var leaf_piles: Array = []       # {p, r}
+var finish := {}                 # {p: Vector2, dir: Vector2}
+var run_loop := PackedVector2Array()
+var run_branches: Array = []     # {pts, from, to, kind}
+var run_zone := GameData.Zone.SAFARI
+var _segs: Array = []
+var _seg_grid := {}
+var _aabb_cache := {}
+## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
+## and how far you can see (set before generate()).
+var quality := 1
+const MAPS := ["town", "safari", "jungle"]
+const MAP_TITLES := {"town": "Toy Town", "safari": "Safari Run", "jungle": "Jungle Run"}
 var _parts_cache := {}
 var _scene_cache := {}
 
-func generate(seed_value := 7) -> void:
+func generate(seed_value := 7, which := "town") -> void:
 	rng.seed = seed_value
+	map_id = which if MAPS.has(which) else "town"
+	title = MAP_TITLES[map_id]
+	if map_id != "town":
+		RunTrack.new().build(self, map_id)
+		_finish()
+		return
 	_build_ground()
 	_build_roads()
 	_build_blocks()
 	_build_outer_ring()
 	_build_road_features()
 	_build_pickup_spots()
+	# the hand-made colliders were rough circles: keep only water and the car wash,
+	# and give every model a snug one from its real shape instead
+	var keep := []
+	for c in colliders:
+		if c.kind in ["water", "wash"]:
+			keep.append(c)
+	colliders = keep
+	for r in recorded:
+		_place(r[0], r[1], r[2])
+	_scatter_details()
+	_place_pushables()
+	_finish()
+
+func _finish() -> void:
 	for c in colliders:
 		_add_to_grid(c)
 	_flush_batches()
@@ -82,39 +146,39 @@ func parts(path: String) -> Array:
 	return out
 
 ## The Kenney nature kit comes out very cyan here: give leaves, grass and bark warmer colours.
-const RECOLOUR := {"leafsGreen": Color("4fbf4a"), "grass": Color("62c95a"), "woodBark": Color("9a6440"),
-	"dirt": Color("c79f78"), "colorRed": Color("ff4a5a"), "leafsDark": Color("2f9e4a")}
+const RECOLOUR := {"leafsGreen": Color("6aa85a"), "grass": Color("7fb36a"), "woodBark": Color("8a6448"),
+	"dirt": Color("b89a7c"), "colorRed": Color("d9535c"), "leafsDark": Color("4a8a52")}
 static var _mat_cache := {}
 
+## Every model gets a matte finish (no shine), and some colours are softened.
 static func _recolour(mesh: Mesh) -> Mesh:
-	var need := false
-	for s in mesh.get_surface_count():
-		var m := mesh.surface_get_material(s)
-		if m != null and RECOLOUR.has(m.resource_name):
-			need = true
-	if not need:
-		return mesh
 	var copy: Mesh = mesh.duplicate()
 	for s in copy.get_surface_count():
-		var m := copy.surface_get_material(s)
-		if m != null and RECOLOUR.has(m.resource_name):
-			if not _mat_cache.has(m.resource_name):
-				var nm: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
+		var m := copy.surface_get_material(s) as StandardMaterial3D
+		if m == null:
+			continue
+		if not _mat_cache.has(m):
+			var nm: StandardMaterial3D = m.duplicate()
+			if RECOLOUR.has(m.resource_name):
 				nm.albedo_color = RECOLOUR[m.resource_name]
-				nm.roughness = 0.85
-				_mat_cache[m.resource_name] = nm
-			copy.surface_set_material(s, _mat_cache[m.resource_name])
+			nm.roughness = 1.0
+			nm.metallic = 0.0
+			nm.metallic_specular = 0.2
+			_mat_cache[m] = nm
+		copy.surface_set_material(s, _mat_cache[m])
 	return copy
 
 ## Places a static model (batched). Returns its transform.
 func put(path: String, x: float, z: float, rot := 0.0, s := 1.0, y := 0.0, flat := false) -> Transform3D:
 	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3(s, 1.0 if flat else s, s)), Vector3(x, y, z))
 	recorded.append([path, t, flat])
-	var key := "%s|%d|%d" % [path, floori((x + HALF + 40.0) / CHUNK), floori((z + HALF + 40.0) / CHUNK)]
+	return t
+
+func _batch(path: String, t: Transform3D) -> void:
+	var key := "%s|%d|%d" % [path, floori((t.origin.x + HALF + 40.0) / CHUNK), floori((t.origin.z + HALF + 40.0) / CHUNK)]
 	if not _batches.has(key):
 		_batches[key] = {"path": path, "xforms": []}
 	_batches[key].xforms.append(t)
-	return t
 
 func _flush_batches() -> void:
 	for key in _batches:
@@ -137,7 +201,7 @@ func _flush_batches() -> void:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.position = centre
-			mmi.visibility_range_end = VIEW_RANGE
+			mmi.visibility_range_end = view_range()
 			mmi.visibility_range_end_margin = 20.0
 			for flat in NO_SHADOW:
 				if b.path.begins_with(flat):
@@ -188,7 +252,7 @@ func _build_ground() -> void:
 	add_child(g)
 
 	# rolling hills beyond the fence (visual only; the edge itself is a soft wall)
-	var hill_cols := [Color("57cc99"), Color("38a3a5"), Color("80ed99"), Color("6ab04c")]
+	var hill_cols := [Color("6f9a72"), Color("5e8a7a"), Color("86a87e"), Color("74965a")]
 	var n := 44
 	for i in n:
 		var a := i * TAU / n + range_f(-0.05, 0.05)
@@ -699,6 +763,13 @@ func _near_any(p: Vector2, arr: Array, d: float) -> bool:
 
 ## A random free spot for a star: mostly on roads, sometimes off-road.
 func random_star_spot(avoid: Array) -> Vector2:
+	if is_run():
+		for _i in 400:
+			var path: PackedVector2Array = pick(paths)
+			var p: Vector2 = path[rng.randi() % path.size()] + Vector2(range_f(-3, 3), range_f(-3, 3))
+			if not _near_any(p, avoid, 25.0) and not blocked(p.x, p.y, 2.0):
+				return p
+		return paths[0][0]
 	for _i in 400:
 		var p: Vector2
 		if rng.randf() < 0.7:
@@ -739,5 +810,241 @@ func nearby(x: float, z: float) -> Array:
 func blocked(x: float, z: float, r: float) -> bool:
 	for c in nearby(x, z):
 		if c.penetration(x, z, r) != Vector2.ZERO:
+			return true
+	return false
+
+# ------------------------------------------------------------------ model shapes
+
+## The model's bounds in its own space (unscaled).
+func model_aabb(path: String) -> AABB:
+	if _aabb_cache.has(path):
+		return _aabb_cache[path]
+	var bb := AABB()
+	var first := true
+	for part in parts(path):
+		var b: AABB = (part[1] as Transform3D) * (part[0] as Mesh).get_aabb()
+		bb = b if first else bb.merge(b)
+		first = false
+	_aabb_cache[path] = bb
+	return bb
+
+## Footprint on the ground (x, z) at scale s, before rotation.
+func footprint(path: String, s: float) -> Rect2:
+	var bb := model_aabb(path)
+	return Rect2(bb.position.x * s, bb.position.z * s, bb.size.x * s, bb.size.z * s)
+
+## Places a model for good, with a snug collider (run maps use this too).
+func add_model(key: String, x: float, z: float, rot: float, s: float, y := 0.0, _shadow := true, _flat_band := -1) -> void:
+	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3.ONE * s), Vector3(x, y, z))
+	_place(key, t, false)
+
+func _category(path: String, s: float) -> String:
+	if path.begins_with("city-roads/road"):
+		return "road"
+	if PUSH_KINDS.has(path):
+		return "push"
+	for f in ["nature/flower", "platformer/flowers", "nature/mushroom", "nature/lily"]:
+		if path.begins_with(f):
+			return "decal"
+	if path.begins_with("nature/log"):
+		return "bump"   # logs across the track: bumpy, but you drive over them
+	if path.begins_with("nature/plant") or path.contains("rock_small") or path.contains("stone_small") or path.begins_with("nature/grass"):
+		return "bump"
+	if path.begins_with("nature/tree") or path.contains("/tree") or path.begins_with("pirate/palm") or path.contains("bamboo"):
+		return "tree"
+	if path.begins_with("city-roads/light"):
+		return "pole"
+	if path.begins_with("pirate/ship"):
+		return "boat"
+	if path.begins_with("city-commercial/building") or path.begins_with("city-suburban/building-type"):
+		return "house"
+	var fp := footprint(path, s)
+	if maxf(fp.size.x, fp.size.y) < 2.6 and model_aabb(path).end.y * s < 1.1:
+		return "bump"
+	return "solid"
+
+func _place(path: String, t: Transform3D, flat: bool) -> void:
+	var s := t.basis.x.length()
+	var x := t.origin.x
+	var z := t.origin.z
+	var rot := atan2(-t.basis.x.z, t.basis.x.x)
+	var cat := "road" if flat else _category(path, s)
+	if cat == "push":
+		pushables.append({"key": path, "pos": Vector2(x, z), "rot": rot, "s": s})
+		return
+	# low quality: skip the smallest bits of scenery
+	if quality == 0 and (cat == "decal" or (cat == "bump" and rng.randf() < 0.5)):
+		return
+	_batch(path, t)
+	var fp := footprint(path, s)
+	var xf := Transform2D(-rot, Vector2(x, z))
+	match cat:
+		"bump":
+			add_bump(Vector2(x, z), clampf(maxf(fp.size.x, fp.size.y) * 0.4, 0.5, 1.4))
+		"tree":
+			circle(x, z, clampf(minf(fp.size.x, fp.size.y) * 0.09, 0.45, 0.85), "tree")
+		"pole":
+			circle(x, z, 0.35, "pole")
+		"house":
+			var pts := [xf * fp.position, xf * Vector2(fp.end.x, fp.position.y), xf * fp.end, xf * Vector2(fp.position.x, fp.end.y)]
+			var lo: Vector2 = pts[0]
+			var hi: Vector2 = pts[0]
+			for p in pts:
+				lo = lo.min(p)
+				hi = hi.max(p)
+			box(lo.x + 0.35, lo.y + 0.35, hi.x - 0.35, hi.y - 0.35, "house")
+		"solid":
+			var c := xf * fp.get_center()
+			var tag := "candy" if path.begins_with("food") or path.begins_with("holiday/candy") else ("rock" if path.contains("rock") or path.contains("stone") or path.contains("statue") else "house")
+			circle(c.x, c.y, minf(fp.size.x, fp.size.y) * 0.42, tag)
+
+func add_bump(p: Vector2, r: float) -> void:
+	var b := {"p": p, "r": r}
+	bumps.append(b)
+	var k := Vector2i(floori(p.x / CELL), floori(p.y / CELL))
+	if not bump_grid.has(k):
+		bump_grid[k] = []
+	bump_grid[k].append(b)
+
+## A small stone under (x, z), or an empty Dictionary.
+func bump_at(x: float, z: float, r: float) -> Dictionary:
+	var k := Vector2i(floori(x / CELL), floori(z / CELL))
+	for dx in [-1, 0, 1]:
+		for dz in [-1, 0, 1]:
+			for b in bump_grid.get(k + Vector2i(dx, dz), _EMPTY):
+				if (b.p as Vector2).distance_to(Vector2(x, z)) < b.r + r:
+					return b
+	return {}
+
+# ------------------------------------------------------------------ loose things
+
+func _place_pushables() -> void:
+	var town := ["furniture/trashcan", "furniture/bench", "holiday/bench", "furniture/pottedPlant", "furniture/cardboardBoxClosed",
+		"mini-market/shopping-cart", "car/cone"]
+	for r in [-80.0, 0.0, 80.0]:
+		var t := -74.0
+		while t < 74.0:
+			if absf(t) > 9.0 and absf(absf(t) - 80.0) > 9.0 and rng.randf() < 0.45:
+				var off: float = (ROAD_W * 0.5 + 1.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+				if rng.randf() < 0.5:
+					_try_push(pick(town), t + range_f(-2, 2), r + off)
+				else:
+					_try_push(pick(town), r + off, t + range_f(-2, 2))
+			t += 9.0
+	for i in 10:
+		var r: float = pick(ROADS)
+		var t := range_f(ROADS[0] + 15.0, ROADS[-1] - 15.0)
+		var along_x := rng.randf() < 0.5
+		var side: float = (ROAD_W * 0.5 - 1.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+		for k in 4:
+			var key := "city-roads/construction-barrier" if k == 1 else "city-roads/construction-cone"
+			var a := t + k * 2.6
+			if along_x:
+				_try_push(key, a, r + side, 0.0)
+			else:
+				_try_push(key, r + side, a, PI * 0.5)
+	for i in 220:
+		var p := Vector2(range_f(-HALF + 10, HALF - 10), range_f(-HALF + 10, HALF - 10))
+		match GameData.zone_at(p.x, p.y):
+			GameData.Zone.FARM:
+				if i % 3 == 0: _try_push(pick(["pirate/crate", "pirate/barrel", "platformer/crate"]), p.x, p.y)
+			GameData.Zone.SAFARI:
+				if i % 4 == 0: _try_push(pick(["pirate/crate", "pirate/barrel"]), p.x, p.y)
+			GameData.Zone.BEACH:
+				if i % 3 == 0: _try_push("furniture/loungeChair", p.x, p.y)
+			GameData.Zone.CANDY:
+				if i % 5 == 0: _try_push("furniture/cardboardBoxClosed", p.x, p.y)
+
+func _try_push(key: String, x: float, z: float, rot := -999.0) -> void:
+	if _blocked_raw(x, z, 1.6):
+		return
+	for p in pushables:
+		if (p.pos as Vector2).distance_to(Vector2(x, z)) < 2.5:
+			return
+	if key != "city-roads/construction-cone" and key != "city-roads/construction-barrier" and on_road(x, z, -1.0):
+		return
+	pushables.append({"key": key, "pos": Vector2(x, z), "rot": range_f(0, TAU) if rot < -100.0 else rot,
+		"s": float(PUSH_SCALE.get(key, 1.0))})
+
+## Radius of a loose thing for bumping.
+func push_radius(key: String, s: float) -> float:
+	var fp := footprint(key, s)
+	return clampf((fp.size.x + fp.size.y) * 0.25, 0.4, 2.0)
+
+# ------------------------------------------------------------------ run maps
+
+func zone_at(x: float, z: float) -> int:
+	return GameData.zone_at(x, z) if map_id == "town" else run_zone
+
+func is_run() -> bool:
+	return map_id != "town"
+
+func add_path(pts: PackedVector2Array) -> void:
+	paths.append(pts)
+	for i in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var idx := _segs.size()
+		_segs.append([a, b])
+		var lo := a.min(b) - Vector2.ONE * (track_w + 4.0)
+		var hi := a.max(b) + Vector2.ONE * (track_w + 4.0)
+		for gx in range(floori(lo.x / CELL), floori(hi.x / CELL) + 1):
+			for gz in range(floori(lo.y / CELL), floori(hi.y / CELL) + 1):
+				var k := Vector2i(gx, gz)
+				if not _seg_grid.has(k):
+					_seg_grid[k] = []
+				_seg_grid[k].append(idx)
+
+func nearest_on_track(p: Vector2) -> Array:
+	var best_d := INF
+	var best := p
+	var cand: Array = _seg_grid.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)), _EMPTY)
+	if cand.is_empty():
+		cand = range(_segs.size())
+	for i in cand:
+		var a: Vector2 = _segs[i][0]
+		var b: Vector2 = _segs[i][1]
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		var d := p.distance_squared_to(q)
+		if d < best_d:
+			best_d = d
+			best = q
+	return [best, sqrt(best_d)]
+
+func distance_to_track(p: Vector2) -> float:
+	return nearest_on_track(p)[1]
+
+## Run maps: a soft wall well past the edge of the track (the grass is drivable).
+func track_push(x: float, z: float, r: float) -> Vector2:
+	if paths.is_empty():
+		return Vector2.ZERO
+	var p := Vector2(x, z)
+	var nd: Array = nearest_on_track(p)
+	var allowed := track_w * 0.5 + RunTrack.OFF_ROAD - r
+	var d: float = nd[1]
+	if d <= allowed:
+		return Vector2.ZERO
+	return ((nd[0] as Vector2) - p) / maxf(d, 0.001) * (d - allowed)
+
+## Medium and High quality: extra little details on the grass (flowers, tufts, bushes).
+func _scatter_details() -> void:
+	var n: int = [0, 350, 900][clampi(quality, 0, 2)]
+	var small := ["nature/flower_purpleA", "nature/flower_redA", "nature/flower_yellowA", "nature/grass_large",
+		"nature/grass_leafsLarge", "nature/plant_bush", "nature/mushroom_red"]
+	var placed := 0
+	var tries := 0
+	while placed < n and tries < n * 6:
+		tries += 1
+		var p := Vector2(range_f(-HALF + 6, HALF - 6), range_f(-HALF + 6, HALF - 6))
+		if on_road(p.x, p.y, 1.5) or _blocked_raw_grid(p.x, p.y, 1.5):
+			continue
+		var key: String = pick(small)
+		var t := Transform3D(Basis(Vector3.UP, range_f(0, TAU)) * Basis.from_scale(Vector3.ONE * range_f(2.2, 3.4)), Vector3(p.x, 0, p.y))
+		_place(key, t, false)
+		placed += 1
+
+func _blocked_raw_grid(x: float, z: float, r: float) -> bool:
+	for c in colliders:
+		if absf(c.cx() - x) < 40.0 and absf(c.cz() - z) < 40.0 and c.penetration(x, z, r) != Vector2.ZERO:
 			return true
 	return false

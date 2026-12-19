@@ -44,6 +44,18 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	close.add_theme_stylebox_override("hover", _box_style(Color("4cc400")))
 	close.add_theme_stylebox_override("pressed", _box_style(Color("2d8c00")))
 	close.pressed.connect(func(): closed.emit())
+	# changing the map sits right at the top, next to Drive!, so it's easy to find
+	var map_b := Button.new()
+	map_b.text = "  Change map  "
+	map_b.add_theme_font_size_override("font_size", 34)
+	map_b.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	map_b.add_theme_stylebox_override("hover", _box_style(Color("a6e0ff")))
+	map_b.add_theme_stylebox_override("pressed", _box_style(Color("6cc4f5")))
+	map_b.pressed.connect(func(): changed.emit("map"))
+	top.add_child(map_b)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(16, 0)
+	top.add_child(gap)
 	top.add_child(close)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -151,6 +163,12 @@ func _build() -> void:
 	var mode := _row()
 	_toggle(mode, "Free driving", func(): return not settings.police_mode, func(): settings.police_mode = false; _emit("mode"))
 	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; _emit("mode"))
+	var mb := Button.new()
+	mb.text = "Change map"
+	mb.custom_minimum_size = Vector2(260, 70)
+	mb.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	mb.pressed.connect(func(): changed.emit("map"))
+	mode.add_child(mb)
 
 	_section("Engine sound")
 	var eng := _row()
@@ -166,6 +184,19 @@ func _build() -> void:
 	var side := _row()
 	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
+	_section("Map")
+	var view := _row()
+	_toggle(view, "Map stays still", func(): return not settings.turn_view and not settings.rider_view, func(): settings.turn_view = false; settings.rider_view = false; _emit("view"))
+	_toggle(view, "Map turns with the car", func(): return settings.turn_view and not settings.rider_view, func(): settings.turn_view = true; settings.rider_view = false; _emit("view"))
+	_toggle(view, "City Rider (low, behind the car)", func(): return settings.rider_view, func(): settings.rider_view = true; _emit("view"))
+
+	_section("Graphics")
+	var gq := _row()
+	var auto_name: String = ["Low", "Medium", "High"][settings.auto_level]
+	_toggle(gq, "Auto (now %s)" % auto_name, func(): return settings.quality < 0, func(): settings.quality = -1; _emit("quality"))
+	_toggle(gq, "Low (fastest)", func(): return settings.quality == 0, func(): settings.quality = 0; _emit("quality"))
+	_toggle(gq, "Medium", func(): return settings.quality == 1, func(): settings.quality = 1; _emit("quality"))
+	_toggle(gq, "High (most detail)", func(): return settings.quality == 2, func(): settings.quality = 2; _emit("quality"))
 
 	_section("Sound")
 	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))
@@ -178,9 +209,8 @@ func _build() -> void:
 	_section("For grown-ups")
 	var par := _row()
 	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
-	_toggle(par, "Extra pretty graphics (fast tablets)", func(): return settings.pretty, func(): settings.pretty = not settings.pretty; _emit("graphics"))
 	var credits := Label.new()
-	credits.text = "3D models: Kenney (kenney.nl), CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
+	credits.text = "3D models: Kenney (kenney.nl), Vuena toy cars and Kayque Rotondo rally cars, all CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
 	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	credits.add_theme_font_size_override("font_size", 18)
 	credits.add_theme_color_override("font_color", Color("667"))
@@ -213,6 +243,13 @@ func _slider(label: String, value: float, on_change: Callable) -> void:
 	s.value_changed.connect(on_change)
 	row.add_child(s)
 	_box.add_child(row)
+
+## Car pictures arrive a moment after the menu opens.
+func refresh_thumbs(thumbs: Dictionary) -> void:
+	_thumbs = thumbs
+	for id in _car_buttons:
+		if thumbs.has(id):
+			(_car_buttons[id] as Button).icon = thumbs[id]
 
 func _emit(what: String) -> void:
 	refresh()

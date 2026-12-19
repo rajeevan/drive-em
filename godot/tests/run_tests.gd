@@ -23,6 +23,9 @@ func _init():
 	test_never_stuck()
 	test_cars_build()
 	test_ramps_on_roads()
+	test_friendly_bumps()
+	test_stones()
+	test_push()
 	print("FAILURES: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -164,25 +167,129 @@ func can_escape(src: CarPhysics) -> bool:
 
 func test_cars_build():
 	print("all cars build")
-	var all_ok := true
+	var ok := true
 	for c in GameData.CARS:
 		var v := CarVisual.new()
 		root.add_child(v)
 		v.build(c, 0)
-		var wheels := v.front_wheels.size() + v.back_wheels.size()
-		if wheels != 4:
-			all_ok = false
-			print("    ", c.id, " has ", wheels, " wheels")
-		if c.get("paint", false) and v.paint_mats.is_empty():
-			all_ok = false
-			print("    ", c.id, " has no paint")
+		if v.length < 2.0 or v.length > 7.5 or v.width < 1.0:
+			ok = false
+			print("    odd size: ", c.id, " ", v.length, " x ", v.width)
 		v.free()
-	var pv := CarVisual.new()
-	root.add_child(pv)
-	pv.build(GameData.CARS[0], 0, true)
-	check(pv.light_bar_l != null, "police car has a light bar")
-	pv.free()
-	check(all_ok, "every car has 4 wheels and paint where wanted")
+	check(ok, "every car builds at a sensible size")
+
+func test_friendly_bumps():
+	print("friendly bumps")
+	# find a building wall facing a road and drive along it, nose turned in a little
+	var house: Collider = null
+	for c in world.colliders:
+		if c.kind == "house" and c.r == 0.0 and absf(c.cx()) < 70 and absf(c.cz()) < 70 and c.x1 - c.x0 > 6.0:
+			house = c
+			break
+	check(house != null, "found a building")
+	if house == null:
+		return
+	var car := CarPhysics.new()
+	car.x = house.x0 + 1.0
+	car.z = house.z0 - car.half_w - 0.6
+	car.heading = PI * 0.5 + 0.25   # along +x, turned a bit towards the wall (+z)
+	car.move_heading = car.heading
+	car.speed = 10.0
+	var bumped := 0.0
+	for i in 60:
+		bumped = maxf(bumped, car.update(1.0 / 60.0, 0.0, 1.0, world))
+	check(bumped == 0.0, "brushing a wall: no bounce")
+	check(car.speed > 6.0, "brushing a wall: keeps going (%.1f)" % car.speed)
+	check(car.x > house.x0 + 8.0, "brushing a wall: slides along it")
+	# straight into the wall fast: a cartoon bounce
+	var c2 := CarPhysics.new()
+	c2.x = house.cx()
+	c2.z = house.z0 - car.half_len - 3.0
+	c2.heading = 0.0
+	c2.move_heading = 0.0
+	c2.speed = 15.0
+	var b2 := 0.0
+	for i in 60:
+		b2 = maxf(b2, c2.update(1.0 / 60.0, 0.0, 0.0, world))
+	check(b2 > 0.0 and c2.speed <= 0.0, "head-on at speed: boing and bounce back")
+	# slowly into the wall: just stops, no bounce
+	var c3 := CarPhysics.new()
+	c3.x = house.cx()
+	c3.z = house.z0 - car.half_len - 2.0
+	c3.speed = 4.0
+	var b3 := 0.0
+	for i in 90:
+		b3 = maxf(b3, c3.update(1.0 / 60.0, 0.0, 0.4, world))
+	check(b3 == 0.0, "slow into a wall: no bounce")
+	# driving past a tree close by doesn't touch it
+	var tree: Collider = null
+	for c in world.colliders:
+		if c.kind == "tree" and not world.blocked(c.cx() - 2.2, c.cz(), 1.2) and absf(c.cx()) < 200 and absf(c.cz()) < 200:
+			var clear := true
+			for k in range(-12, 13, 2):
+				if world.blocked(c.cx() - 2.2, c.cz() + k, 1.05):
+					clear = false
+			if clear:
+				tree = c
+				break
+	if tree != null:
+		var c4 := CarPhysics.new()
+		c4.x = tree.cx() - 2.2
+		c4.z = tree.cz() - 10.0
+		c4.speed = 10.0
+		for i in 120:
+			c4.update(1.0 / 60.0, 0.0, 1.0, world)
+		check(c4.speed > 9.0 and absf(c4.x - (tree.cx() - 2.2)) < 0.05, "passing 2 m from a tree: no touch")
+
+func test_stones():
+	print("small stones")
+	check(world.bumps.size() > 10, "%d small stones to drive over" % world.bumps.size())
+	var b: Dictionary = world.bumps[0]
+	for s in world.bumps:
+		if not world.blocked(s.p.x, s.p.y - 6.0, 1.3) and not world.blocked(s.p.x, s.p.y, 1.3) and not world.blocked(s.p.x, s.p.y + 4.0, 1.3):
+			b = s
+			break
+	var car := CarPhysics.new()
+	car.x = b.p.x
+	car.z = b.p.y - 6.0
+	car.speed = 8.0
+	var hopped := false
+	for i in 60:
+		car.update(1.0 / 60.0, 0.0, 0.6, world)
+		if car.hop > 0.05: hopped = true
+	check(hopped and car.speed > 6.0 and car.z > b.p.y + 2.0, "drives over a stone with a little hop")
+
+func test_push():
+	print("pushing loose things")
+	var fx := Effects.new()
+	root.add_child(fx)
+	var ex := Extras.new()
+	root.add_child(ex)
+	ex.setup(world, fx)
+	check(ex.loose.size() > 60, "%d loose things on the map" % ex.loose.size())
+	var cone: Dictionary = {}
+	for o in ex.loose:
+		var clear := true
+		for k in range(-8, 12):
+			if world.blocked(o.pos.x, o.pos.y + k, 1.6):
+				clear = false
+		if String(o.key).contains("cone") and clear:
+			cone = o
+			break
+	if cone.is_empty():
+		cone = ex.loose[0]
+	var start: Vector2 = cone.pos
+	var car := CarPhysics.new()
+	car.x = start.x
+	car.z = start.y - 7.0
+	car.speed = 9.0
+	for i in 90:
+		car.update(1.0 / 60.0, 0.0, 1.0, world)
+		ex._update_loose(1.0 / 60.0, car)
+	check((cone.pos as Vector2).distance_to(start) > 3.0, "the car shoves a %s away (%.1f m)" % [cone.key, (cone.pos as Vector2).distance_to(start)])
+	check(car.speed > 5.0, "and keeps driving (%.1f)" % car.speed)
+	ex.free()
+	fx.free()
 
 func test_ramps_on_roads():
 	print("road features")

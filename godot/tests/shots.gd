@@ -9,6 +9,10 @@ var plan := []
 func _init():
 	DirAccess.make_dir_recursive_absolute(out)
 	main = load("res://scenes/main.tscn").instantiate()
+	main.no_picker = true
+	main.force_map = OS.get_environment("MAP") if OS.get_environment("MAP") != "" else "town"
+	if OS.get_environment("QUALITY") != "":
+		main.force_quality = int(OS.get_environment("QUALITY"))
 	root.add_child(main)
 	var only := OS.get_environment("SHOTS")
 	plan = [
@@ -23,7 +27,20 @@ func _init():
 		["overview", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 6.0],
 		["police", Vector2(0, 40), 0.0, Vector2(0, 0.8), 60],
 		["settings", null, 0.0, Vector2(0, 0), 20],
+		["preview", Vector2(0, 20), 0.0, Vector2(0, 0.5), 40, 2.2],
 	]
+	if main.force_map != "town":
+		plan = [
+			["run_start", "start", 0.0, Vector2(0, 0.0), 40],
+			["run_drive", "start", 0.0, Vector2(0, 1.0), 150],
+			["run_puddle", "puddle", 0.0, Vector2(0, 0.7), 40],
+			["run_leaves", "leaves", 0.0, Vector2(0, 0.7), 40],
+			["run_branch", "branch", 0.0, Vector2(0, 0.0), 30],
+			["run_far", "loop:0.45", 0.0, Vector2(0, 0.8), 60],
+			["run_overview", "start", 0.0, Vector2(0, 0.0), 30, 4.0],
+			["picker", null, 0.0, Vector2(0, 0), 20],
+			["preview", "loop:0.6", 0.0, Vector2(0, 0.5), 40, 2.6],
+		]
 	if only != "":
 		var keep := []
 		for p in plan:
@@ -41,6 +58,39 @@ func _process(_d):
 	var p = plan[step]
 	var n: int = p[4]
 	if f == 5:
+		main.settings.rider_view = OS.get_environment("RIDER") == "1"
+		if p[1] is String:
+			var w = main.world
+			var at := Vector2.ZERO
+			var dir := Vector2(0, 1)
+			var loop: PackedVector2Array = w.run_loop
+			if p[1] == "start":
+				at = Vector2(main.car.x, main.car.z)
+				dir = w.finish.dir
+				at = w.nearest_on_track(w.finish.p - dir * 6.0)[0]
+			elif p[1] == "puddle" or p[1] == "leaves":
+				var arr: Array = w.splash_puddles if p[1] == "puddle" else w.leaf_piles
+				var target: Vector2 = arr[0].p
+				var i := _nearest(loop, target)
+				dir = (loop[(i + 1) % loop.size()] - loop[i]).normalized()
+				at = target - dir * 9.0
+			elif p[1] == "branch":
+				var b: Dictionary = w.run_branches[0]
+				var bp: PackedVector2Array = b.pts
+				at = bp[0]
+				dir = (bp[3] - bp[0]).normalized()
+			else:
+				var i := int(float(p[1].split(":")[1]) * loop.size())
+				at = loop[i]
+				dir = (loop[(i + 1) % loop.size()] - loop[i]).normalized()
+			p[1] = at
+			p[2] = atan2(dir.x, dir.y)
+		if p[0] == "picker":
+			main._open_picker()
+		main.hud.visible = p[0] != "preview" and p[0] != "picker"
+		if main.picker != null and p[0] != "picker":
+			main.picker.queue_free()
+			main.picker = null
 		if p[1] != null:
 			main.car.x = p[1].x
 			main.car.z = p[1].y
@@ -63,3 +113,10 @@ func _process(_d):
 		step += 1
 		f = 4
 	return false
+
+func _nearest(loop: PackedVector2Array, t: Vector2) -> int:
+	var best := 0
+	for i in loop.size():
+		if loop[i].distance_squared_to(t) < loop[best].distance_squared_to(t):
+			best = i
+	return best

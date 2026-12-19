@@ -1,10 +1,14 @@
 extends Node3D
-## Little Drivers: an open-world driving game for small children.
-## Wires together the world, the car, the fun extras, sounds, camera and HUD.
+## Little Drivers: a 3D driving game for small children. Wires together the
+## world, the car, the fun extras, sounds, camera, HUD and graphics quality.
 
-const CAM_HEIGHT := 18.0
-const CAM_BACK := 10.0
-const CAM_LOOK_AHEAD := 6.0
+## How many map units fit across the screen height at zoom 1.
+const VIEW_UNITS := 29.0
+## The car sits below the middle of the screen so you see more of what's ahead.
+const LOOK_AHEAD := 9.0
+## Run maps are for racing: a faster top speed.
+const RUN_SPEED := 1.3
+var guide: GuideArrow
 
 var settings := GameSettings.new()
 var world: World
@@ -15,6 +19,7 @@ var gearbox := Gearbox.new()
 var visual: CarVisual
 var camera: Camera3D
 var sun: DirectionalLight3D
+var environment: Environment
 var hud: Hud
 var panel: SettingsPanel
 var ui_layer: CanvasLayer
@@ -26,6 +31,7 @@ var thumbs := {}
 
 var _cam_heading := 0.0
 var _cam_pos := Vector3.ZERO
+var _cam_look := Vector3.ZERO
 var _shake := 0.0
 var _reverse_beep := 0.0
 var _paused := false
@@ -35,17 +41,36 @@ var _painted := -1
 var _music_streams := {}
 var _amb_streams := {}
 var _fade_music := 1.0
-var environment: Environment
+var _thumb_src := {}
+var _lead := Vector3.ZERO
+var _stall := 0.0
+var _backup := 0.0
+var _back_blocked := 0.0
 ## Set by automated tests to drive without touch input: Vector2(steer, throttle).
 var test_input = null
+## The map picker shows once when the game starts; after choosing a new map the
+## scene reloads straight into it.
+static var skip_picker := false
+var picker: MapPicker
+## Tests set this before adding the scene, to skip the picker.
+var no_picker := false
+## Tests can pick the map before adding the scene.
+var force_map := ""
+## Tests can force a graphics level (-1 auto, 0..2).
+var force_quality := -2
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	settings.load_settings()
+	if force_map != "":
+		settings.map = force_map
+	if force_quality > -2:
+		settings.quality = force_quality
 	_setup_environment()
 	world = World.new()
+	world.quality = settings.effective_quality()
 	add_child(world)
-	world.generate(7)
+	world.generate(7, settings.map)
 	effects = Effects.new()
 	add_child(effects)
 	extras = Extras.new()
@@ -54,8 +79,19 @@ func _ready() -> void:
 	extras.fun.connect(_on_fun)
 	visual = CarVisual.new()
 	add_child(visual)
+	guide = GuideArrow.new()
+	add_child(guide)
 	car.x = 0.0
 	car.z = -4.0
+	if world.is_run():
+		var f: Dictionary = world.finish
+		var d: Vector2 = f.dir
+		var p: Vector2 = world.nearest_on_track(f.p - d * 6.0)[0]
+		car.x = p.x
+		car.z = p.y
+		car.heading = atan2(d.x, d.y)
+		car.move_heading = car.heading
+		car.speed_scale = RUN_SPEED
 	_build_car()
 
 	camera = Camera3D.new()
@@ -98,84 +134,125 @@ func _ready() -> void:
 		sfx.play("click", 0.6))
 
 	_apply_audio_settings()
+	apply_graphics()
 	engine.set_kind(settings.engine_for_car())
 	engine.start(true)
 	_set_police(settings.police_mode)
-	_switch_zone_audio(GameData.zone_at(car.x, car.z))
-	hud.zone_name = GameData.ZONE_LABELS[GameData.Zone.TOWN]
+	_switch_zone_audio(world.zone_at(car.x, car.z))
+	hud.zone_name = world.title if world.is_run() else GameData.ZONE_LABELS[GameData.Zone.TOWN]
 	hud.zone_time = 3.0
 	_make_thumbnails.call_deferred()
+	if not skip_picker and not no_picker:
+		_open_picker()
+	skip_picker = false
+
+## Police chase only lives in the town.
+func _police_on() -> bool:
+	return settings.police_mode and not world.is_run()
+
+# ------------------------------------------------------------------ map picker
+
+func _open_picker() -> void:
+	if picker != null:
+		return
+	_paused = true
+	picker = MapPicker.new()
+	picker.current = settings.map
+	ui_layer.add_child(picker)
+	picker.picked.connect(_on_map_picked)
+	hud.visible = false
+
+func _on_map_picked(id: String) -> void:
+	sfx.play("click", 0.7)
+	if id == settings.map:
+		picker.queue_free()
+		picker = null
+		_paused = false
+		hud.visible = true
+		hud.zone_name = world.title
+		hud.zone_time = 3.0
+		return
+	settings.map = id
+	settings.save()
+	skip_picker = true
+	get_tree().reload_current_scene()
+
+## Smooth edges on fast tablets; plain is already light.
+## Graphics quality: Low / Medium / High (Auto picks one from the device and
+## steps down by itself if the game runs slowly). The matte, softer look is the same at all levels.
+func apply_graphics() -> void:
+	var q := settings.effective_quality()
+	Engine.max_fps = 60
+	var vp := get_viewport()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = [0.6, 0.78, 1.0][q]
+	vp.msaa_3d = Viewport.MSAA_2X if q == 2 else Viewport.MSAA_DISABLED
+	sun.shadow_enabled = q > 0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = [40.0, 60.0, 110.0][q]
+	environment.glow_enabled = q == 2
+	environment.background_mode = Environment.BG_SKY if q == 2 else Environment.BG_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.fog_depth_begin = world.view_range() * 0.55
+	environment.fog_depth_end = world.view_range() * 0.95
+	camera.far = world.view_range() + 60.0
 
 func _setup_environment() -> void:
+	# a soft, matte, slightly muted look: gentle sky, warm sun, filmic tone mapping,
+	# a little less colour saturation
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("4aa8ff")
-	sm.sky_horizon_color = Color("bfe6ff")
-	sm.ground_bottom_color = Color("7ccf7a")
-	sm.ground_horizon_color = Color("bfe6ff")
+	sm.sky_top_color = Color("7fa9cc")
+	sm.sky_horizon_color = Color("d9e4e8")
+	sm.ground_bottom_color = Color("8a9a7a")
+	sm.ground_horizon_color = Color("d9e4e8")
 	sm.sun_angle_max = 30.0
 	sky.sky_material = sm
 	env.sky = sky
-	env.ambient_light_energy = 0.3
-	env.ambient_light_sky_contribution = 0.5
-	env.ambient_light_color = Color(0.9, 0.93, 1.0)
+	env.background_color = Color("b9d3e3")
+	env.ambient_light_color = Color(0.86, 0.88, 0.92)
+	env.ambient_light_energy = 0.32
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	env.glow_enabled = true
-	env.glow_intensity = 0.5
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.9
+	env.adjustment_contrast = 1.03
+	env.glow_intensity = 0.35
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.0
+	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color("cfeaff")
-	env.fog_depth_begin = 110.0
-	env.fog_depth_end = 200.0
+	env.fog_light_color = Color("d4e2ea")
 	env.fog_sky_affect = 0.0
 	environment = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_energy = 0.8
-	sun.light_color = Color(1.0, 0.97, 0.9)
-	sun.shadow_enabled = true
-	sun.shadow_blur = 1.5
+	sun.rotation_degrees = Vector3(-50, -35, 0)
+	sun.light_energy = 0.78
+	sun.light_color = Color(1.0, 0.96, 0.9)
+	sun.shadow_blur = 2.0
+	sun.shadow_opacity = 0.7
 	add_child(sun)
-	apply_graphics()
 
-## Light graphics by default so it runs smoothly on any tablet; "extra pretty" for fast ones.
-func apply_graphics() -> void:
-	var pretty := settings.pretty
-	Engine.max_fps = 60
-	get_viewport().scaling_3d_scale = 1.0 if pretty else 0.75
-	environment.glow_enabled = pretty
-	if pretty:
-		environment.background_mode = Environment.BG_SKY
-		environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		environment.ambient_light_energy = 0.3
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 110.0
-	else:
-		environment.background_mode = Environment.BG_COLOR
-		environment.background_color = Color("8fd0ff")
-		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		environment.ambient_light_color = Color(0.82, 0.88, 1.0)
-		environment.ambient_light_energy = 0.42
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun.directional_shadow_max_distance = 55.0
+func _cp3() -> Vector3:
+	return Vector3(car.x, 0.0, car.z)
 
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
-	visual.build(entry, settings.colour, settings.police_mode)
+	visual.build(entry, settings.colour, _police_on())
 	visual.lights_on = false
 	if hud != null:
 		hud.lights_on = false
 	_painted = -1
-	car.wheel_r = 0.3 * CarVisual.SCALE
+	car.half_w = clampf(visual.width * 0.5, 0.7, 1.4)
+	car.half_len = maxf(visual.length * 0.5, car.half_w + 0.2)
+	car.wheel_r = 0.48
 
 func _set_police(on: bool) -> void:
 	settings.police_mode = on
+	on = _police_on()
 	_build_car()
 	extras.set_police(on, car.x, car.z)
 	hud.police = on
@@ -195,10 +272,14 @@ func _switch_zone_audio(z: int) -> void:
 	_music_zone = z
 	var names := ["town", "candy", "safari", "farm", "beach"]
 	var amb := ["amb_town", "amb_chimes", "amb_forest", "amb_farm", "amb_beach"]
-	var pos := 0.0
-	music.stream = _music_streams[names[z]]
-	music.play(pos)
-	ambience.stream = _amb_streams[amb[z]]
+	var m: String = names[z]
+	var a: String = amb[z]
+	if world.is_run():
+		m = "safari"
+		a = "amb_forest" if world.map_id == "jungle" else "amb_farm"
+	music.stream = _music_streams[m]
+	music.play()
+	ambience.stream = _amb_streams[a]
 	ambience.play()
 
 # ------------------------------------------------------------------ frame
@@ -208,31 +289,49 @@ func _process(delta: float) -> void:
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
+		hud.absolute = not (settings.turn_view or settings.rider_view)
 		hud.keyboard_drive()
 		steer = hud.steer
 		throttle = hud.throttle
+		if hud.absolute and hud.point_power > 0.0:
+			var st := _point_drive(dt, hud.point_dir, hud.point_power)
+			steer = st.x
+			throttle = st.y
+		else:
+			_stall = 0.0
+			_backup = 0.0
 		if test_input != null:
 			steer = test_input.x
 			throttle = test_input.y
-	var max_speed := CarPhysics.MAX_SPEED * car.boost_factor()
+	var max_speed := CarPhysics.MAX_SPEED * car.speed_scale * car.boost_factor()
 	car.accel_scale = gearbox.accel_factor()
 	# fixed small physics steps, so steering feels the same at any frame rate
 	var bump := 0.0
 	var steps := maxi(1, ceili(dt / (1.0 / 60.0)))
 	var squeal := false
 	var changed := false
+	var stone := false
 	for i in steps:
 		bump = maxf(bump, car.update(dt / steps, steer, throttle, world))
 		squeal = squeal or car.brake_squeal
 		changed = changed or car.gear_changed
+		stone = stone or car.stone_hit
 	if bump > 0.0:
 		sfx.boing(bump)
-		_shake = minf(0.6, bump / 25.0)
+		_shake = minf(0.5, bump / 30.0)
 		if car.last_hit != null and car.last_hit.kind == "water":
 			sfx.play("splash", 0.8, 1.0, 0.3)
-			effects.splash(Vector3(car.x, 0, car.z), Color(0.4, 0.8, 1.0))
+			effects.splash(_cp3(), Color(0.45, 0.7, 0.85))
 		elif car.last_hit != null and car.last_hit.kind == "candy":
 			sfx.play("plop", 0.6, 1.2, 0.3)
+	elif car.touch > 0.0:
+		# a gentle touch: a soft little sound, nothing else
+		sfx.play("plop", clampf(car.touch / 20.0, 0.15, 0.4), randf_range(0.8, 1.0), 0.3)
+		car.touch = 0.0
+		car.touch_cooldown = 0.8
+	if stone:
+		sfx.play("snare", 0.18, randf_range(1.3, 1.6), 0.15)
+		effects.puff(_cp3())
 	if squeal:
 		sfx.play("brake_squeak", 0.7, randf_range(0.95, 1.05), 0.4)
 	if changed:
@@ -247,16 +346,18 @@ func _process(delta: float) -> void:
 		_reverse_beep = 0.0
 	sfx.skid(car.drifting, clampf(absf(car.drift_angle) * 3.0, 0.4, 1.0))
 
-	gearbox.update(dt, car.speed, CarPhysics.MAX_SPEED, throttle, car.reversing(), car.braking)
+	gearbox.update(dt, car.speed, CarPhysics.MAX_SPEED * car.speed_scale, throttle, car.reversing(), car.braking)
 	if gearbox.just_shifted:
 		sfx.play("shift", 0.3, randf_range(0.95, 1.05))
 	engine.update(dt, gearbox.rpm, gearbox.engine_load, absf(car.speed) / max_speed)
 
-	extras.update(dt, car)
-	visual.update_visual(car, dt)
 	_update_camera(dt)
+	extras.update(dt, car)
+	_update_guide(dt)
+	_watch_speed(delta)
+	visual.update_visual(car, dt)
 
-	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * CarPhysics.BOOST)
+	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * car.speed_scale * CarPhysics.BOOST)
 	hud.gear_label = "R" if car.reversing() else str(gearbox.gear + 1)
 	hud.boosting = car.boost_time > 0.0
 	hud.stars_left = extras.stars_left()
@@ -264,35 +365,142 @@ func _process(delta: float) -> void:
 	hud.car_pos = Vector2(car.x, car.z)
 	hud.car_heading = car.heading
 	hud.star_spots = extras.star_positions()
-	hud.robber_pos = extras.robber_lane_pos() if settings.police_mode else null
+	hud.robber_pos = extras.robber_lane_pos() if _police_on() else null
 
 	_save_timer -= dt
 	if _save_timer < 0.0:
 		_save_timer = 20.0
 		settings.save()
 
+## Point-to-drive: turn towards where the finger points on the screen and drive.
+## If the car is pushing against something and not moving, it backs up a little by itself.
+func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
+	var up_w := Vector2(sin(_cam_heading), cos(_cam_heading))
+	var right_w := Vector2(-cos(_cam_heading), sin(_cam_heading))
+	var w := right_w * dir.x - up_w * dir.y
+	var target := atan2(w.x, w.y)
+	var diff := wrapf(target - car.heading, -PI, PI)
+	if _backup > 0.0:
+		# back up, swinging the nose round, until the car points where the finger
+		# points (then drive off). Give up if backing is blocked too.
+		_backup += dt
+		if absf(car.speed) < 0.4 and car.reversing():
+			_back_blocked += dt
+		else:
+			_back_blocked = 0.0
+		var done := _backup > 0.6 and absf(diff) < 0.45
+		if not (done or _backup > 3.0 or _back_blocked > 0.6):
+			return Vector2(clampf(diff * 2.5, -1.0, 1.0), -0.85)
+		_backup = 0.0
+		_stall = 0.0
+	if absf(car.speed) < 0.6:
+		_stall += dt
+		if _stall > 0.6:
+			_stall = 0.0
+			_backup = 0.001
+			_back_blocked = 0.0
+	else:
+		_stall = 0.0
+	var steer := clampf(-diff * 1.6, -1.0, 1.0)
+	var throttle := power * lerpf(1.0, 0.5, clampf(absf(diff) / PI * 1.5, 0.0, 1.0))
+	return Vector2(steer, throttle)
+
+## Switches the camera between the normal high view and the low City Rider view.
+## Three views: the map stays still (north up, seen from high behind), the map turns
+## with the car, or City Rider (low and close behind the car, seeing far ahead).
 func _update_camera(dt: float, snap := false) -> void:
-	# follow the car's turns smoothly; reversing doesn't swing the camera round
-	_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
-	var z := settings.zoom
-	var fwd := Vector3(sin(_cam_heading), 0, cos(_cam_heading))
+	var z := clampf(settings.zoom, 0.5, 3.0)
 	var target := Vector3(car.x, car.hop * 0.3, car.z)
-	var desired := target - fwd * CAM_BACK * z + Vector3.UP * CAM_HEIGHT * z
+	var height: float
+	var back: float
+	var ahead: float
+	if settings.rider_view:
+		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 5.0))
+		height = 4.2 * z
+		back = 8.5 * z
+		ahead = 14.0
+	elif settings.turn_view:
+		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
+		height = 18.0 * z
+		back = 10.0 * z
+		ahead = 6.0 * z
+	else:
+		_cam_heading = 0.0
+		height = 16.0 * z
+		back = 13.0 * z
+		ahead = 0.0
+	var fwd := Vector3(sin(_cam_heading), 0, cos(_cam_heading))
+	var look := target + fwd * ahead
+	if not settings.rider_view and not settings.turn_view:
+		# the map stays still; the camera glides a little ahead of where the car is going
+		var vel := Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed
+		var lead := vel / CarPhysics.MAX_SPEED * 7.0 * z
+		_lead = lead if snap else _lead.lerp(lead, minf(1.0, dt * 1.2))
+		look = target + _lead
+	var desired := look - fwd * back + Vector3.UP * height
+	if settings.rider_view:
+		desired = target - fwd * back + Vector3.UP * height
 	if snap:
 		_cam_pos = desired
+		_cam_look = look
 	else:
 		_cam_pos = _cam_pos.lerp(desired, minf(1.0, dt * 6.0))
-	var shake := Vector3.ZERO
-	if _shake > 0.0:
-		_shake = maxf(0.0, _shake - dt * 1.5)
-		shake = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake
-	camera.position = _cam_pos + shake
-	camera.look_at(target + fwd * CAM_LOOK_AHEAD * z, Vector3.UP)
+		_cam_look = _cam_look.lerp(look, minf(1.0, dt * 8.0))
+	# no camera shake: a moving screen makes some people feel sick
+	camera.position = _cam_pos
+	camera.fov = 62.0 if settings.rider_view else 55.0
+	camera.look_at(_cam_look, Vector3.UP)
+
+## Auto graphics: if the game runs slowly for a while, step down a level (remembered).
+var _fps_time := 0.0
+var _fps_frames := 0
+var _fps_wait := 4.0
+
+func _watch_speed(delta: float) -> void:
+	if settings.quality >= 0 or _paused or test_input != null:
+		return
+	if _fps_wait > 0.0:
+		_fps_wait -= delta   # skip the first seconds while everything loads
+		return
+	_fps_time += delta
+	_fps_frames += 1
+	if _fps_time >= 6.0:
+		var fps := _fps_frames / _fps_time
+		_fps_time = 0.0
+		_fps_frames = 0
+		if fps < 40.0 and settings.auto_level > 0:
+			settings.auto_level -= 1
+			settings.save()
+			apply_graphics()
+			_fps_wait = 3.0
+
+## The floating arrow: points the way to whoever you're chasing (the cheeky car in
+## police chase, the rival on the runs), or to the nearest star in City Rider.
+func _update_guide(dt: float) -> void:
+	var cp := Vector2(car.x, car.z)
+	var target = null
+	if _police_on():
+		target = extras.robber_lane_pos()
+	elif world.is_run() and not extras.rival.is_empty():
+		var rp: Vector2 = extras.rival.pos
+		# only while the rival is ahead of us
+		var fwd := Vector2(sin(car.heading), cos(car.heading))
+		if (rp - cp).dot(fwd) > 0.0:
+			target = rp
+	elif settings.rider_view:
+		var best := INF
+		for p in extras.star_positions():
+			var d := cp.distance_squared_to(p)
+			if d < best:
+				best = d
+				target = p
+	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (settings.rider_view or _police_on() or world.is_run())
+	guide.update_guide(dt, cp, target if show else null)
 
 # ------------------------------------------------------------------ events
 
 func _on_horn() -> void:
-	if settings.police_mode:
+	if _police_on():
 		sfx.play("horn_beep")
 	else:
 		sfx.horn()
@@ -311,7 +519,7 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 				hud.message = "New car: %s!" % newest
 				hud.message_time = 3.0
 				sfx.play("levelup", 0.9)
-				effects.confetti(Vector3(car.x, 0, car.z), 120)
+				effects.confetti(_cp3(), 120)
 		"all_stars":
 			hud.message = "All the stars! Hooray!"
 			hud.message_time = 3.5
@@ -328,7 +536,7 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			sfx.play("splash", 0.8)
 			var c: int = data
 			_painted = c
-			if GameData.car_by_id(settings.car_id).get("paint", false) and not settings.police_mode:
+			if GameData.car_by_id(settings.car_id).get("paint", false) and not _police_on():
 				visual.set_paint(c)
 			visual.flash(GameData.COLOURS[c])
 		"wash":
@@ -336,7 +544,7 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			sfx.play("splash", 0.6, 1.3)
 			_painted = -1
 			var entry := GameData.car_by_id(settings.car_id)
-			if entry.get("paint", false) and not settings.police_mode:
+			if entry.get("paint", false) and not _police_on():
 				visual.set_paint(settings.colour)
 			visual.flash(Color(0.8, 0.95, 1.0))
 		"ramp":
@@ -344,6 +552,15 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 		"land":
 			sfx.play("land", 0.8)
 			sfx.play("snare", 0.25)
+		"push":
+			var key: String = data.key
+			var v: float = data.speed
+			if key.contains("cone") or key.contains("parasol"):
+				sfx.play("plop", clampf(v / 12.0, 0.3, 0.8), randf_range(1.1, 1.4))
+			elif key.contains("hay") or key.contains("box"):
+				sfx.play("boing2", clampf(v / 15.0, 0.25, 0.6), randf_range(1.2, 1.5))
+			else:
+				sfx.play("snare", clampf(v / 12.0, 0.3, 0.7), randf_range(0.8, 1.0))
 		"animal":
 			_animal_sound(str(data))
 		"caught":
@@ -356,9 +573,25 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			sfx.play("laugh2", 0.5, 1.15)
 		"zone":
 			var z: int = data
-			hud.zone_name = GameData.ZONE_LABELS[z]
-			hud.zone_time = 2.5
+			if not world.is_run():
+				hud.zone_name = GameData.ZONE_LABELS[z]
+				hud.zone_time = 2.5
 			_switch_zone_audio(z)
+		"puddle":
+			var mud: bool = data
+			sfx.play("splash", 0.85, randf_range(0.85, 1.05) if mud else randf_range(1.0, 1.2), 0.25)
+		"leaves":
+			sfx.play("swoosh", 0.7, randf_range(0.8, 1.0), 0.3)
+			sfx.play("whoosh", 0.3, 1.4, 0.3)
+		"lap":
+			var n: int = data
+			sfx.play("levelup", 0.9)
+			hud.message = "Lap %d! Well done!" % n
+			hud.message_time = 3.0
+			effects.confetti(pos, 120)
+		"rival":
+			sfx.play("horn_beep", 0.5, 1.3, 1.5)
+			sfx.play("laugh2", 0.4, 1.3, 1.5)
 
 func _animal_sound(kind: String) -> void:
 	match kind:
@@ -396,6 +629,7 @@ func _open_settings() -> void:
 		return
 	_paused = true
 	sfx.play("open", 0.6)
+	_make_thumbnails()
 	panel = SettingsPanel.new()
 	ui_layer.add_child(panel)
 	panel.setup(settings, thumbs)
@@ -422,9 +656,14 @@ func _on_setting_changed(what: String) -> void:
 				_build_car()
 			engine.set_kind(settings.engine_for_car())
 			sfx.play("door", 0.6)
+			if what == "colour":
+				_make_thumbnails()
 		"mode":
 			_set_police(settings.police_mode)
-			sfx.play("siren_short" if settings.police_mode else "door", 0.6)
+			sfx.play("siren_short" if _police_on() else "door", 0.6)
+		"map":
+			_close_settings()
+			_open_picker()
 		"engine":
 			engine.set_kind(settings.engine_for_car())
 			engine.start(true)
@@ -432,8 +671,17 @@ func _on_setting_changed(what: String) -> void:
 			_apply_audio_settings()
 		"locked":
 			sfx.play("horn_beep", 0.5, 0.8)
+		"quality":
+			# scenery density changes with quality, so start the map again
+			sfx.play("click", 0.5)
+			settings.save()
+			skip_picker = true
+			get_tree().reload_current_scene.call_deferred()
 		"graphics":
 			apply_graphics()
+			sfx.play("click", 0.5)
+		"view":
+			_update_camera(1.0, true)
 			sfx.play("click", 0.5)
 		"dial", "zoom", "unlock":
 			sfx.play("click", 0.5)
@@ -441,7 +689,9 @@ func _on_setting_changed(what: String) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			if panel != null:
+			if picker != null:
+				_on_map_picked(settings.map)
+			elif panel != null:
 				_close_settings()
 			else:
 				_open_settings()
@@ -452,7 +702,15 @@ func _notification(what: int) -> void:
 
 # ------------------------------------------------------------------ car pictures for the menu
 
+var _thumb_colour := -1
+var _thumbs_busy := false
+
+## Renders a small picture of every car (in the chosen colour) for the settings menu.
 func _make_thumbnails() -> void:
+	if _thumb_colour == settings.colour or _thumbs_busy:
+		return
+	_thumbs_busy = true
+	_thumb_colour = settings.colour
 	var vp := SubViewport.new()
 	vp.size = Vector2i(256, 160)
 	vp.own_world_3d = true
@@ -484,6 +742,12 @@ func _make_thumbnails() -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var img := vp.get_texture().get_image()
-		thumbs[c.id] = ImageTexture.create_from_image(img)
+		if thumbs.has(c.id):
+			(thumbs[c.id] as ImageTexture).update(img)
+		else:
+			thumbs[c.id] = ImageTexture.create_from_image(img)
 		v.queue_free()
 	vp.queue_free()
+	_thumbs_busy = false
+	if panel != null:
+		panel.refresh_thumbs(thumbs)

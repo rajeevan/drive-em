@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode specular_schlick_ggx;
 
-uniform vec3 deep : source_color = vec3(0.12, 0.55, 0.85);
-uniform vec3 shallow : source_color = vec3(0.35, 0.82, 0.95);
+uniform vec3 deep : source_color = vec3(0.24, 0.48, 0.6);
+uniform vec3 shallow : source_color = vec3(0.45, 0.68, 0.76);
 
 varying vec3 wpos;
 

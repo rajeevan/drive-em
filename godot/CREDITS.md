@@ -19,3 +19,11 @@ animal sounds, laughs, whooshes, ambiences). See `assets/sounds/oculus/LICENSE` 
 Horns, quack, moo, cluck, siren, reverse beep, brake squeak, tyre skid, balloon pop, slide
 whistle, splash, boost, heart sparkle, electric hum and the five land tunes were made for this
 game (synthesised with numpy).
+whistle, splash, boost, heart sparkle, electric hum and the five land tunes were made for this
+game (synthesised with numpy).
+
+## Cars (v0.5.4)
+- "5 Free Low-Poly Toy Cars" by Vuena, CC0 1.0 (github.com/Vuena/free-low-poly-toy-cars-cc0):
+  muscle car, police car, ice cream van, fire truck, monster truck.
+- "Rally Cars Low Poly 3D Models" by Kayque Rotondo, CC0 1.0
+  (github.com/kayquer/rally-cars-low-poly-3d-models): family car, Zippy, jeep, pick-up, rally van, rival car.
