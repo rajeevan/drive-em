@@ -43,6 +43,16 @@ var zone_time := 0.0
 var message := ""
 var message_time := 0.0
 var star_pop := 0.0
+## Fuel tank 0..1, or -1 when fuel is switched off.
+var fuel := -1.0
+var fuel_filling := false
+var fuel_spots: Array = []
+## Maths mode: the sum on screen ("" when off), which sum of the round, right first time.
+var maths_text := ""
+var maths_number := 0
+var maths_score := 0
+var answer_spots: Array = []
+var answer_hint = null
 
 var _touches := {}        # index -> "dial" / "horn" / ...
 var _horn_down := 0.0
@@ -245,11 +255,13 @@ func _draw() -> void:
 		_draw_police_buttons(s)
 	_draw_speedbar(s)
 	_draw_stars(s)
+	_draw_fuel(s)
 	_draw_gear_icon(s)
 	_draw_map(s)
+	_draw_maths(s)
 	if zone_time > 0.0 and zone_name != "":
 		var a := clampf(zone_time, 0.0, 1.0)
-		var y := 150.0 * s
+		var y := (300.0 if maths_text != "" else 150.0) * s
 		var w := 520.0 * s
 		draw_rect(Rect2(size.x * 0.5 - w * 0.5, y - 52.0 * s, w, 72.0 * s), Color(1, 1, 1, 0.75 * a), true)
 		_text(Vector2(size.x * 0.5 - w * 0.5, y), zone_name, int(48 * s), Color(1, 0.45, 0.1, a), HORIZONTAL_ALIGNMENT_CENTER, w, int(10 * s))
@@ -356,6 +368,12 @@ func _draw_speedbar(s: float) -> void:
 func _draw_stars(s: float) -> void:
 	var r := Rect2(20 * s, 20 * s, 270 * s, 84 * s)
 	draw_rect(r, BG, true)
+	if maths_text != "":
+		# maths: right-first-time count and which sum of the ten
+		draw_texture_rect(_icons.star, Rect2(r.position + Vector2(10, 10) * s, Vector2(64, 64) * s), false, Color(0.55, 0.9, 0.5))
+		_text(Vector2(r.position.x + 84 * s, r.position.y + 58 * s), "%d" % maths_score, int(52 * s), Color(0.7, 1.0, 0.65), HORIZONTAL_ALIGNMENT_LEFT, -1, int(8 * s))
+		_text(Vector2(r.position.x + 150 * s, r.position.y + 56 * s), "sum %d/10" % maths_number, int(26 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+		return
 	var pop := 1.0 + star_pop * 0.4
 	var icon := Rect2(r.position + Vector2(10, 10) * s - Vector2(32, 32) * s * (pop - 1.0), Vector2(64, 64) * s * pop)
 	draw_texture_rect(_icons.star, icon, false, Color(1, 0.85, 0.1))
@@ -366,6 +384,42 @@ func _draw_stars(s: float) -> void:
 	draw_rect(tr, BG, true)
 	draw_texture_rect(_icons.trophy, Rect2(tr.position + Vector2(8, 5) * s, Vector2(44, 44) * s), false, Color(1, 0.8, 0.3))
 	_text(Vector2(tr.position.x + 60 * s, tr.position.y + 40 * s), "%d" % total_stars, int(34 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+
+## The fuel gauge: a little pump and a bar, under the stars. Blinks red when low.
+func _draw_fuel(s: float) -> void:
+	if fuel < 0.0:
+		return
+	var r := Rect2(200 * s, 112 * s, 170 * s, 54 * s)
+	draw_rect(r, BG, true)
+	# pump icon
+	var ip := r.position + Vector2(12, 8) * s
+	var low := fuel < 0.2
+	var blink := low and fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.4
+	var icol := Color(1, 0.35, 0.3) if blink else Color(1, 1, 1, 0.95)
+	draw_rect(Rect2(ip, Vector2(22, 36) * s), icol, true)
+	draw_rect(Rect2(ip + Vector2(4, 5) * s, Vector2(14, 9) * s), Color(0.2, 0.25, 0.3), true)
+	draw_line(ip + Vector2(22, 8) * s, ip + Vector2(30, 14) * s, icol, 3 * s)
+	draw_line(ip + Vector2(30, 14) * s, ip + Vector2(30, 30) * s, icol, 3 * s)
+	# bar
+	var bar := Rect2(r.position + Vector2(52, 15) * s, Vector2(106, 24) * s)
+	draw_rect(bar, Color(0.12, 0.12, 0.16, 0.8), true)
+	var col := Color(0.35, 0.85, 0.45).lerp(Color(1, 0.8, 0.2), clampf((0.5 - fuel) * 3.0, 0, 1))
+	if low:
+		col = Color(1, 0.35, 0.3) if blink else Color(0.9, 0.3, 0.25)
+	if fuel_filling:
+		col = Color(0.4, 0.8, 1.0)
+	draw_rect(Rect2(bar.position + Vector2(3, 3) * s, Vector2((bar.size.x - 6 * s) * clampf(fuel, 0, 1), bar.size.y - 6 * s)), col, true)
+	draw_rect(bar, Color(1, 1, 1, 0.8), false, 2 * s)
+
+## The maths sum, big at the top of the screen.
+func _draw_maths(s: float) -> void:
+	if maths_text == "":
+		return
+	var w := 420.0 * s
+	var r := Rect2(size.x * 0.5 - w * 0.5, 108 * s, w, 80 * s)
+	draw_rect(r, Color(1, 1, 1, 0.85), true)
+	draw_rect(r, Color(0.3, 0.45, 0.75), false, 4 * s)
+	_text(Vector2(r.position.x, r.position.y + 62 * s), maths_text, int(58 * s), Color(0.2, 0.3, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w, int(6 * s))
 
 func _draw_gear_icon(s: float) -> void:
 	var r := gear_icon_rect()
@@ -412,6 +466,14 @@ func _draw_map(s: float) -> void:
 	var blink := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 200.0)
 	for p in star_spots:
 		draw_circle(to_map.call(p), 4 * s, Color(1, 0.85, 0.0, blink))
+	for p in fuel_spots:
+		var q: Vector2 = to_map.call(p)
+		draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color(0.85, 0.3, 0.25), true)
+		draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color.WHITE, false, 2 * s)
+	for p in answer_spots:
+		draw_circle(to_map.call(p), 5 * s, Color(1, 1, 1, blink))
+	if answer_hint != null:
+		draw_circle(to_map.call(answer_hint), 7 * s, Color(0.4, 0.9, 0.4, blink))
 	if robber_pos != null:
 		draw_circle(to_map.call(robber_pos), 7 * s, Color(1, 0.2, 0.2, blink))
 		draw_arc(to_map.call(robber_pos), 7 * s, 0, TAU, 16, Color.WHITE, 2 * s)

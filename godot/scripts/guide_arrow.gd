@@ -5,6 +5,7 @@ extends Node3D
 
 const DIST := 6.0     # how far from the car it floats
 const HEIGHT := 2.0   # how high it floats
+const RIDER_HEIGHT := 3.3   # above the car roof in City Rider
 
 var _alpha := 0.0
 var _dir := Vector2(0, 1)
@@ -29,15 +30,17 @@ func _ready() -> void:
 	_mat.roughness = 0.9
 	_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	poly.material = _mat
-	# CSG polygons lie in X/Y and extrude along Z: turn it to lie flat, pointing along +Z
-	poly.rotation.x = -PI * 0.5
+	# CSG polygons lie in X/Y and extrude along Z: turn it to lie flat, tip along +Z
+	poly.rotation.x = PI * 0.5
 	add_child(poly)
 	var mi := MeshInstance3D.new()
 	add_child(mi)
 	poly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	visible = false
 
-func update_guide(dt: float, car: Vector2, target) -> void:
+## rider: City Rider view. The camera is low behind the car, so the arrow floats
+## above the car and turns to face the camera (a flat arrow would be edge-on).
+func update_guide(dt: float, car: Vector2, target, rider := false) -> void:
 	_t += dt
 	var want := 0.0
 	if target != null:
@@ -50,8 +53,24 @@ func update_guide(dt: float, car: Vector2, target) -> void:
 	visible = _alpha > 0.01
 	if not visible:
 		return
-	var p := car + _dir * DIST
-	position = Vector3(p.x, HEIGHT + sin(_t * 4.0) * 0.3, p.y)
-	rotation.y = atan2(_dir.x, _dir.y)
-	scale = Vector3.ONE * (0.75 + 0.05 * sin(_t * 6.0))
+	var pulse := 0.05 * sin(_t * 6.0)
+	# facing the low camera the sun would leave it in shade: light it evenly instead
+	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if rider else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	if rider:
+		var p := car + _dir * 1.5
+		position = Vector3(p.x, RIDER_HEIGHT + sin(_t * 4.0) * 0.15, p.y)
+		var cam := get_viewport().get_camera_3d()
+		var n := Vector3.UP
+		if cam != null:
+			n = (cam.global_position - position).normalized()
+		var d3 := Vector3(_dir.x, 0.0, _dir.y)
+		var tip := d3 - n * d3.dot(n)
+		if tip.length() < 0.05:
+			tip = Vector3.UP - n * n.y
+		tip = tip.normalized()
+		basis = Basis(n.cross(tip), n, tip).scaled(Vector3.ONE * (0.5 + pulse))
+	else:
+		var p := car + _dir * DIST
+		position = Vector3(p.x, HEIGHT + sin(_t * 4.0) * 0.3, p.y)
+		basis = Basis(Vector3.UP, atan2(_dir.x, _dir.y)).scaled(Vector3.ONE * (0.75 + pulse))
 	_mat.albedo_color.a = _alpha

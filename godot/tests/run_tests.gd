@@ -26,6 +26,8 @@ func _init():
 	test_friendly_bumps()
 	test_stones()
 	test_push()
+	test_fuel()
+	test_maths()
 	print("FAILURES: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -298,3 +300,90 @@ func test_ramps_on_roads():
 		if not world.on_road(r.x, r.z):
 			ok = false
 	check(ok and world.ramps.size() == 10 and world.boosters.size() == 16, "ramps, boosters and puddles sit on roads")
+
+func test_fuel():
+	print("fuel")
+	check(world.fuel_stations.size() == 4, "4 fuel stations in town (%d)" % world.fuel_stations.size())
+	var reach := 0
+	for st in world.fuel_stations:
+		if not world.blocked(st.p.x, st.p.y, CarPhysics.RADIUS + 0.5):
+			reach += 1
+	check(reach == world.fuel_stations.size(), "you can drive under every station")
+	var f := Fuel.new()
+	root.add_child(f)
+	f.setup(world)
+	var car := CarPhysics.new()
+	var st: Dictionary = world.fuel_stations[0]
+	car.x = st.p.x + 60.0
+	car.z = st.p.y + 60.0
+	f.update(0.016, car)
+	for i in 1000:
+		car.x += 3.0
+		f.update(0.016, car)
+	check(f.level < 0.0001, "the tank empties after a long drive")
+	var k := f.update(0.016, car)
+	check(k < 0.5 and k > 0.2, "empty tank: the car crawls (%.2f)" % k)
+	check(f.needs_fuel(), "empty tank asks for fuel")
+	car.x = st.p.x
+	car.z = st.p.y
+	f._last = Vector2(car.x, car.z)
+	for i in 200:
+		f.update(0.02, car)
+	check(f.level >= 1.0, "a station fills the tank")
+	check(f.update(0.016, car) == 1.0, "full speed again")
+	var safari := World.new()
+	root.add_child(safari)
+	safari.generate(7, "safari")
+	check(safari.fuel_stations.size() == 2, "2 fuel stations on Safari Run")
+	for p in safari.fuel_stations:
+		check(safari.distance_to_track(p.p) < 1.0, "station is over the track")
+
+func test_maths():
+	print("maths")
+	var s := GameSettings.new()
+	var m := MathsGame.new()
+	root.add_child(m)
+	m.setup(world, s)
+	s.maths_add = true; s.maths_sub = true; s.maths_mul = false
+	s.maths_min = 2; s.maths_max = 9
+	var good := true
+	for i in 300:
+		var sum: Array = m.make_sum()
+		var parts: PackedStringArray = str(sum[0]).split(" ")
+		var a := int(parts[0]); var b := int(parts[2])
+		if a < 2 or a > 9 or b < 2 or b > 9 or sum[1] < 0:
+			good = false
+		var w := m.wrong_answers(sum[1])
+		if w.size() != 3 or w.has(sum[1]) or w.min() < 0:
+			good = false
+	check(good, "+ and - stay inside 2..9, never negative, 3 different wrong answers")
+	s.maths_add = false; s.maths_sub = false; s.maths_mul = true
+	s.maths_tables = [3, 7]
+	good = true
+	for i in 200:
+		var sum: Array = m.make_sum()
+		if int(sum[1]) % 3 != 0 and int(sum[1]) % 7 != 0:
+			good = false
+	check(good, "times only uses the chosen tables")
+	m.start(Vector2(0, -4))
+	check(m.bubbles.size() == 4, "4 answers float on the map")
+	var apart := true
+	for b in m.bubbles:
+		if world.blocked(b.pos.x, b.pos.y, 3.0):
+			apart = false
+	check(apart, "answers are in free places")
+	# drive into a wrong one, then the right one
+	var car := CarPhysics.new()
+	var wrong = null
+	for b in m.bubbles:
+		if b.value != m.answer:
+			wrong = b
+	car.x = wrong.pos.x; car.z = wrong.pos.y
+	m.update(0.016, car)
+	check(m.hint and wrong.wrong, "wrong answer turns red and shows the way")
+	var ap: Vector2 = m.answer_pos()
+	car.x = ap.x; car.z = ap.y
+	m.update(0.016, car)
+	for i in 120:
+		m.update(0.016, car)
+	check(m.number == 2 and m.first_try == 0, "right answer moves on to sum 2")

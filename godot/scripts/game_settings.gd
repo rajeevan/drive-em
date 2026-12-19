@@ -27,6 +27,17 @@ var quality := -1
 var auto_level := 1
 ## Which map: "town", "safari" or "jungle".
 var map := "town"
+## Fuel: the tank starts full and slowly empties; fuel stations fill it up.
+var fuel_on := true
+## Maths game: answers float on the map instead of stars.
+var maths_on := false
+var maths_add := true
+var maths_sub := true
+var maths_mul := false
+var maths_min := 0
+var maths_max := 10
+## Which times tables (1-10) the multiply sums use.
+var maths_tables := [2, 5, 10]
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -50,13 +61,16 @@ func load_settings() -> void:
 	quality = cf.get_value("s", "quality", quality)
 	auto_level = cf.get_value("s", "auto_level", auto_level)
 	map = cf.get_value("s", "map", map)
+	for k in ["fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
+		set(k, cf.get_value("s", k, get(k)))
 	if not map in ["town", "safari", "jungle"]:
 		map = "town"
 
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
-			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level"]:
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level",
+			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 

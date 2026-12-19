@@ -9,6 +9,8 @@ const LOOK_AHEAD := 9.0
 ## Run maps are for racing: a faster top speed.
 const RUN_SPEED := 1.3
 var guide: GuideArrow
+var fuel: Fuel
+var maths: MathsGame
 
 var settings := GameSettings.new()
 var world: World
@@ -81,6 +83,15 @@ func _ready() -> void:
 	add_child(visual)
 	guide = GuideArrow.new()
 	add_child(guide)
+	fuel = Fuel.new()
+	add_child(fuel)
+	fuel.setup(world)
+	fuel.enabled = settings.fuel_on
+	fuel.event.connect(_on_fuel)
+	maths = MathsGame.new()
+	add_child(maths)
+	maths.setup(world, settings)
+	maths.event.connect(_on_fun)
 	car.x = 0.0
 	car.z = -4.0
 	if world.is_run():
@@ -141,6 +152,7 @@ func _ready() -> void:
 	_switch_zone_audio(world.zone_at(car.x, car.z))
 	hud.zone_name = world.title if world.is_run() else GameData.ZONE_LABELS[GameData.Zone.TOWN]
 	hud.zone_time = 3.0
+	_apply_maths()
 	_make_thumbnails.call_deferred()
 	if not skip_picker and not no_picker:
 		_open_picker()
@@ -305,6 +317,7 @@ func _process(delta: float) -> void:
 			throttle = test_input.y
 	var max_speed := CarPhysics.MAX_SPEED * car.speed_scale * car.boost_factor()
 	car.accel_scale = gearbox.accel_factor()
+	car.fuel_k = fuel.update(dt, car)
 	# fixed small physics steps, so steering feels the same at any frame rate
 	var bump := 0.0
 	var steps := maxi(1, ceili(dt / (1.0 / 60.0)))
@@ -353,6 +366,7 @@ func _process(delta: float) -> void:
 
 	_update_camera(dt)
 	extras.update(dt, car)
+	maths.update(dt, car)
 	_update_guide(dt)
 	_watch_speed(delta)
 	visual.update_visual(car, dt)
@@ -366,6 +380,14 @@ func _process(delta: float) -> void:
 	hud.car_heading = car.heading
 	hud.star_spots = extras.star_positions()
 	hud.robber_pos = extras.robber_lane_pos() if _police_on() else null
+	hud.fuel = fuel.level if fuel.enabled else -1.0
+	hud.fuel_filling = fuel.filling
+	hud.fuel_spots = world.fuel_stations.map(func(st): return st.p) if fuel.enabled else []
+	hud.maths_text = maths.text if maths.active else ""
+	hud.maths_number = maths.number
+	hud.maths_score = maths.first_try
+	hud.answer_spots = maths.positions() if maths.active else []
+	hud.answer_hint = maths.answer_pos() if maths.active and maths.hint else null
 
 	_save_timer -= dt
 	if _save_timer < 0.0:
@@ -479,7 +501,15 @@ func _watch_speed(delta: float) -> void:
 func _update_guide(dt: float) -> void:
 	var cp := Vector2(car.x, car.z)
 	var target = null
-	if _police_on():
+	var urgent := false
+	if fuel.needs_fuel() and not world.fuel_stations.is_empty():
+		# low on fuel beats everything: show the way to the nearest station
+		target = world.nearest_fuel(cp).p
+		urgent = true
+	elif maths.active and maths.hint:
+		target = maths.answer_pos()
+		urgent = true
+	elif _police_on():
 		target = extras.robber_lane_pos()
 	elif world.is_run() and not extras.rival.is_empty():
 		var rp: Vector2 = extras.rival.pos
@@ -487,6 +517,8 @@ func _update_guide(dt: float) -> void:
 		var fwd := Vector2(sin(car.heading), cos(car.heading))
 		if (rp - cp).dot(fwd) > 0.0:
 			target = rp
+	elif settings.rider_view and maths.active:
+		target = maths.nearest_pos(cp)
 	elif settings.rider_view:
 		var best := INF
 		for p in extras.star_positions():
@@ -494,8 +526,8 @@ func _update_guide(dt: float) -> void:
 			if d < best:
 				best = d
 				target = p
-	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (settings.rider_view or _police_on() or world.is_run())
-	guide.update_guide(dt, cp, target if show else null)
+	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (urgent or settings.rider_view or _police_on() or world.is_run())
+	guide.update_guide(dt, cp, target if show else null, settings.rider_view)
 
 # ------------------------------------------------------------------ events
 
@@ -589,9 +621,56 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			hud.message = "Lap %d! Well done!" % n
 			hud.message_time = 3.0
 			effects.confetti(pos, 120)
+		"correct":
+			sfx.play("ding", 0.9)
+			sfx.play("star", 0.5, 1.1)
+			hud.message = ["Yes!", "Well done!", "Super!", "You got it!", "Brilliant!"].pick_random()
+			hud.message_time = 1.6
+			effects.confetti(pos, 90)
+			settings.total_stars += 1
+		"wrong":
+			sfx.play("uhoh", 0.7)
+			sfx.play("boing2", 0.4)
+			hud.message = "Not %d. Follow the arrow!" % int(data)
+			hud.message_time = 2.2
+		"round":
+			var n: int = data
+			sfx.play("ding", 0.9)
+			sfx.play("victory", 0.9)
+			hud.message = "%d out of 10 first time!" % n if n < 10 else "10 out of 10! Amazing!"
+			hud.message_time = 4.0
+			effects.confetti(pos, 160)
+			effects.confetti(_cp3(), 120)
+			settings.total_stars += 3
 		"rival":
 			sfx.play("horn_beep", 0.5, 1.3, 1.5)
 			sfx.play("laugh2", 0.4, 1.3, 1.5)
+
+func _on_fuel(kind: String) -> void:
+	match kind:
+		"low":
+			hud.message = "Fuel is low! Follow the arrow"
+			hud.message_time = 3.0
+			sfx.play("uhoh", 0.6)
+		"empty":
+			hud.message = "Out of fuel! Find a fuel station"
+			hud.message_time = 3.0
+			sfx.play("uhoh", 0.7, 0.9)
+		"filling":
+			sfx.play("glug", 0.8, randf_range(0.95, 1.05))
+		"full":
+			hud.message = "Tank full!"
+			hud.message_time = 2.0
+			sfx.play("powerup", 0.7)
+			effects.sparkle(_cp3())
+
+## Maths mode on: hide the stars and start a round. Off: stars come back.
+func _apply_maths() -> void:
+	extras.set_stars_on(not settings.maths_on)
+	if settings.maths_on:
+		maths.start(Vector2(car.x, car.z))
+	else:
+		maths.stop()
 
 func _animal_sound(kind: String) -> void:
 	match kind:
@@ -682,6 +761,18 @@ func _on_setting_changed(what: String) -> void:
 			sfx.play("click", 0.5)
 		"view":
 			_update_camera(1.0, true)
+			sfx.play("click", 0.5)
+		"fuel":
+			fuel.enabled = settings.fuel_on
+			fuel.level = 1.0
+			sfx.play("click", 0.5)
+		"maths":
+			_apply_maths()
+			sfx.play("click", 0.5)
+		"maths_opts":
+			# new choices: start a fresh round with them
+			if maths.active:
+				maths.start(Vector2(car.x, car.z))
 			sfx.play("click", 0.5)
 		"dial", "zoom", "unlock":
 			sfx.play("click", 0.5)

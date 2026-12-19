@@ -34,6 +34,8 @@ var accel_scale := 1.0
 ## Run maps are faster (set by the game); grass beside the track slows you a little.
 var speed_scale := 1.0
 var ground_k := 1.0
+## 1 normally; lower when the fuel tank is empty (the car just crawls along).
+var fuel_k := 1.0
 var boost_time := 0.0
 var wobble := 0.0
 var bump_cooldown := 0.0
@@ -57,7 +59,7 @@ var _last_stone := {}
 
 ## Top forward speed right now (boosters, map and grass included).
 func top_speed() -> float:
-	return MAX_SPEED * speed_scale * ground_k * boost_factor()
+	return MAX_SPEED * speed_scale * ground_k * fuel_k * boost_factor()
 
 func boost_factor() -> float:
 	return BOOST if boost_time > 0.0 else 1.0

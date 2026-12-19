@@ -28,6 +28,12 @@ func _init():
 		["police", Vector2(0, 40), 0.0, Vector2(0, 0.8), 60],
 		["settings", null, 0.0, Vector2(0, 0), 20],
 		["preview", Vector2(0, 20), 0.0, Vector2(0, 0.5), 40, 2.2],
+		["star", "star", 0.0, Vector2(0, 0.0), 30],
+		["fuel", "fuel", 0.0, Vector2(0, 0.3), 40],
+		["lowfuel", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+		["maths", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+		["maths_far", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40, 2.5],
+		["maths_wrong", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
 	]
 	if main.force_map != "town":
 		plan = [
@@ -40,6 +46,8 @@ func _init():
 			["run_overview", "start", 0.0, Vector2(0, 0.0), 30, 4.0],
 			["picker", null, 0.0, Vector2(0, 0), 20],
 			["preview", "loop:0.6", 0.0, Vector2(0, 0.5), 40, 2.6],
+			["fuel", "fuel", 0.0, Vector2(0, 0.3), 40],
+			["maths", "start", 0.0, Vector2(0, 0.0), 40],
 		]
 	if only != "":
 		var keep := []
@@ -59,6 +67,27 @@ func _process(_d):
 	var n: int = p[4]
 	if f == 5:
 		main.settings.rider_view = OS.get_environment("RIDER") == "1"
+		main.fuel.level = 0.1 if p[0] == "lowfuel" else 1.0
+		if p[0].begins_with("maths") and not main.maths.active:
+			main.settings.maths_on = true
+			main._apply_maths()
+		if p[1] is String and (p[1] == "star" or p[1] == "fuel"):
+			var at: Vector2
+			var dir := Vector2(0, 1)
+			if p[1] == "star":
+				at = main.extras.stars[0].pos - Vector2(0, 6)
+			else:
+				var st: Dictionary = main.world.fuel_stations[0]
+				dir = st.dir
+				at = st.p - dir * 16.0
+			p[1] = at
+			p[2] = atan2(dir.x, dir.y)
+		if p[0] == "maths_wrong":
+			for b in main.maths.bubbles:
+				if b.value != main.maths.answer:
+					main.car.x = b.pos.x; main.car.z = b.pos.y
+					main.maths.update(0.016, main.car)
+					break
 		if p[1] is String:
 			var w = main.world
 			var at := Vector2.ZERO
@@ -104,6 +133,7 @@ func _process(_d):
 			main.visual.lights_on = true
 		if p[0] == "settings":
 			main._open_settings()
+		main.hud.zone_time = 0.0
 		main.test_input = p[3]
 		main.settings.zoom = p[5] if p.size() > 5 else 1.0
 	if f == 5 + n:

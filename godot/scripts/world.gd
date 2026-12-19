@@ -31,6 +31,7 @@ var heart_spots: Array = []
 var balloon_spots: Array = []
 var wanderers: Array = []    # {model, home: Rect2, scale}
 var car_wash := {}
+var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
 
 var _batches := {}           # "path|chunk" -> {path, xforms: []}
@@ -100,6 +101,11 @@ func generate(seed_value := 7, which := "town") -> void:
 	# the hand-made colliders were rough circles: keep only water and the car wash,
 	# and give every model a snug one from its real shape instead
 	var keep := []
+	# clear models out from under the fuel station canopies
+	if not fuel_stations.is_empty():
+		recorded = recorded.filter(func(r):
+			var t: Transform3D = r[1]
+			return str(r[0]).contains("road") or not under_fuel_canopy(Vector2(t.origin.x, t.origin.z), 2.5))
 	for c in colliders:
 		if c.kind in ["water", "wash"]:
 			keep.append(c)
@@ -734,6 +740,58 @@ func _build_road_features() -> void:
 		var h := ROAD_W * 0.5 + 3.0
 		animal_paths.append({"a": Vector2(sp.x - ppx * h, sp.z - ppz * h), "b": Vector2(sp.x + ppx * h, sp.z + ppz * h),
 			"kind": "chick" if rng.randf() < 0.5 else "penguin"})
+	# fuel stations: one in each quarter of the map, built over the road
+	var quarters := {}
+	for sp in slots:
+		var q := Vector2i(signi(int(signf(sp.x))), signi(int(signf(sp.z))))
+		if quarters.has(q) or q.x == 0 or q.y == 0:
+			continue
+		var p := Vector2(sp.x, sp.z)
+		if p.length() < 50.0 or p.distance_to(wash_pos) < 30.0:
+			continue
+		quarters[q] = true
+		_add_fuel_station(p, Vector2(sp.dx, sp.dz))
+		if quarters.size() == 4:
+			break
+
+## A drive-through fuel station over the road at p; dir runs along the road.
+## Only the pumps and posts beside the road are solid.
+func _add_fuel_station(p: Vector2, dir: Vector2) -> void:
+	dir = dir.normalized()
+	var side := Vector2(dir.y, -dir.x)
+	fuel_stations.append({"p": p, "dir": dir})
+	var half := FUEL_HALF_W
+	for sx in [-half, half]:
+		var q: Vector2 = p + side * float(sx)
+		circle(q.x, q.y, 0.9, "wash")
+		for sz in [-FUEL_HALF_L, FUEL_HALF_L]:
+			var c: Vector2 = q + dir * float(sz)
+			circle(c.x, c.y, 0.35, "wash")
+
+const FUEL_HALF_W := 7.2   # from the road centre to the pumps
+const FUEL_HALF_L := 3.2   # half the canopy length along the road
+
+## The closest fuel station to p (or null if the map has none).
+func nearest_fuel(p: Vector2):
+	var best = null
+	var bd := INF
+	for st in fuel_stations:
+		var d: float = p.distance_squared_to(st.p)
+		if d < bd:
+			bd = d
+			best = st
+	return best
+
+## Run maps: two stations over the track, a third and two thirds of the way round.
+func run_fuel_stations() -> void:
+	var n := run_loop.size()
+	if n < 4:
+		return
+	for f in [0.3, 0.72]:
+		var i := int(n * f)
+		var a := run_loop[(i - 2 + n) % n]
+		var b := run_loop[(i + 2) % n]
+		_add_fuel_station(run_loop[i], (b - a).normalized())
 
 func ramp_height(along: float) -> float:
 	var t := 1.0 - absf(along) / (RAMP_LEN * 0.5)
@@ -835,8 +893,18 @@ func footprint(path: String, s: float) -> Rect2:
 
 ## Places a model for good, with a snug collider (run maps use this too).
 func add_model(key: String, x: float, z: float, rot: float, s: float, y := 0.0, _shadow := true, _flat_band := -1) -> void:
+	if under_fuel_canopy(Vector2(x, z), 3.0):
+		return
 	var t := Transform3D(Basis(Vector3.UP, rot) * Basis.from_scale(Vector3.ONE * s), Vector3(x, y, z))
 	_place(key, t, false)
+
+## True when p is under (or within margin of) a fuel station.
+func under_fuel_canopy(p: Vector2, margin := 0.0) -> bool:
+	for st in fuel_stations:
+		var d: Vector2 = p - st.p
+		if absf(d.dot(st.dir)) < FUEL_HALF_L + margin and absf(d.dot(Vector2(st.dir.y, -st.dir.x))) < FUEL_HALF_W + margin:
+			return true
+	return false
 
 func _category(path: String, s: float) -> String:
 	if path.begins_with("city-roads/road"):

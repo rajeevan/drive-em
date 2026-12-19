@@ -170,6 +170,45 @@ func _build() -> void:
 	mb.pressed.connect(func(): changed.emit("map"))
 	mode.add_child(mb)
 
+	_section("Fuel")
+	var fu := _row()
+	_toggle(fu, "Fuel on (fill up at stations)", func(): return settings.fuel_on, func(): settings.fuel_on = true; _emit("fuel"))
+	_toggle(fu, "Fuel off (never runs out)", func(): return not settings.fuel_on, func(): settings.fuel_on = false; _emit("fuel"))
+
+	_section("Maths game")
+	var mg := _row()
+	_toggle(mg, "Collect stars", func(): return not settings.maths_on, func(): settings.maths_on = false; _emit("maths"))
+	_toggle(mg, "Maths: drive to the answer", func(): return settings.maths_on, func(): settings.maths_on = true; _emit("maths"))
+	var ops := _row()
+	_toggle(ops, "Add  +", func(): return settings.maths_add, func(): _flip_op("maths_add"))
+	_toggle(ops, "Take away  -", func(): return settings.maths_sub, func(): _flip_op("maths_sub"))
+	_toggle(ops, "Times  ×", func(): return settings.maths_mul, func(): _flip_op("maths_mul"))
+	_stepper("Smallest number (+ and -)", func(): return settings.maths_min, func(v):
+		settings.maths_min = clampi(v, 0, settings.maths_max))
+	_stepper("Biggest number (+ and -)", func(): return settings.maths_max, func(v):
+		settings.maths_max = clampi(v, maxi(1, settings.maths_min), 100))
+	var tl := Label.new()
+	tl.text = "Times tables"
+	tl.add_theme_font_size_override("font_size", 26)
+	_box.add_child(tl)
+	var tt := _row()
+	for n in range(1, 11):
+		var b := Button.new()
+		b.text = str(n)
+		b.custom_minimum_size = Vector2(84, 70)
+		b.pressed.connect(func():
+			var t: Array = settings.maths_tables.duplicate()
+			if t.has(n):
+				if t.size() > 1:
+					t.erase(n)
+			else:
+				t.append(n)
+				t.sort()
+			settings.maths_tables = t
+			_emit("maths_opts"))
+		tt.add_child(b)
+		_toggles.append([b, func(): return settings.maths_tables.has(n)])
+
 	_section("Engine sound")
 	var eng := _row()
 	for e in GameData.ENGINES:
@@ -217,6 +256,48 @@ func _build() -> void:
 	_box.add_child(credits)
 
 var _toggles: Array = []
+var _steppers: Array = []
+
+## Turn a maths operation on or off (at least one always stays on).
+func _flip_op(key: String) -> void:
+	var on: bool = settings.get(key)
+	var count := int(settings.maths_add) + int(settings.maths_sub) + int(settings.maths_mul)
+	if on and count <= 1:
+		changed.emit("locked")
+		return
+	settings.set(key, not on)
+	_emit("maths_opts")
+
+## A "-  value  +" row for a whole number.
+func _stepper(label: String, getter: Callable, setter: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(380, 0)
+	row.add_child(l)
+	var minus := Button.new()
+	minus.text = "-"
+	minus.custom_minimum_size = Vector2(80, 70)
+	row.add_child(minus)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(90, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val.add_theme_font_size_override("font_size", 34)
+	row.add_child(val)
+	var plus := Button.new()
+	plus.text = "+"
+	plus.custom_minimum_size = Vector2(80, 70)
+	row.add_child(plus)
+	var step := func(dir: int):
+		var v: int = getter.call()
+		var by := 5 if (v >= 20 and dir > 0) or (v > 20 and dir < 0) else 1
+		setter.call(v + dir * by)
+		_emit("maths_opts")
+	minus.pressed.connect(step.bind(-1))
+	plus.pressed.connect(step.bind(1))
+	_box.add_child(row)
+	_steppers.append([val, getter])
 
 func _toggle(parent: Control, text: String, is_on: Callable, on_press: Callable) -> void:
 	var b := Button.new()
@@ -283,6 +364,8 @@ func refresh() -> void:
 	for e in _engine_buttons:
 		var b: Button = _engine_buttons[e]
 		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if e == settings.engine_sound else Color("e9f1ff")))
+	for st in _steppers:
+		(st[0] as Label).text = str(st[1].call())
 	for t in _toggles:
 		var b: Button = t[0]
 		var on: bool = t[1].call()

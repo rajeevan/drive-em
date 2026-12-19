@@ -15,6 +15,7 @@ var rng := RandomNumberGenerator.new()
 var time := 0.0
 
 var stars: Array = []          # {node, pos: Vector2, gone}
+var stars_on := true
 var hearts: Array = []         # {node, pos, gone, back}
 var balloons: Array = []       # {node, pos, colour, gone, back, mat}
 var booster_cd: Array = []
@@ -29,20 +30,11 @@ var _in_wash := false
 var _last_puddle := -1
 var _airborne := false
 var _brushes: Array = []
-var _star_mat: StandardMaterial3D
 
 func setup(w: World, fx: Effects) -> void:
 	world = w
 	effects = fx
 	rng.seed = 11
-	_star_mat = StandardMaterial3D.new()
-	_star_mat.albedo_color = Color(1, 0.84, 0.1)
-	_star_mat.emission_enabled = true
-	_star_mat.emission = Color(1, 0.75, 0.0)
-	_star_mat.emission_energy_multiplier = 0.7
-	_star_mat.roughness = 0.2
-	_star_mat.metallic = 0.3
-	_star_mat.rim_enabled = true
 	_build_ramps()
 	_build_boosters()
 	_build_puddles()
@@ -87,24 +79,24 @@ func spawn_stars() -> void:
 		var holder := Node3D.new()
 		holder.position = Vector3(p.x, 0, p.y)
 		add_child(holder)
-		var st: Node3D = world.scene("platformer/star").instantiate()
-		st.scale = Vector3.ONE * 9.0
-		st.position.y = 1.0
-		for mi in st.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).material_override = _star_mat
+		# a flat star that always faces the camera, floating above the ground (no ground
+		# disc or shadow, so nothing flickers on the road underneath)
+		var st := Sprite3D.new()
+		st.texture = FlatArt.star()
+		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		st.shaded = false
+		st.pixel_size = 3.6 / 128.0
+		st.position.y = 1.9
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		st.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		holder.add_child(st)
-		var glow := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 1.8; cm.bottom_radius = 1.8; cm.height = 0.04
-		glow.mesh = cm
-		var gm := _mat(Color(1, 0.9, 0.3, 0.45), 0.8)
-		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		glow.material_override = gm
-		glow.position.y = 0.06
-		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		holder.add_child(glow)
 		stars.append({"node": holder, "star": st, "pos": p, "gone": false, "phase": rng.randf() * TAU})
+
+## Maths mode hides the stars (the answers float on the map instead).
+func set_stars_on(on: bool) -> void:
+	stars_on = on
+	for s in stars:
+		s.node.visible = on and not s.gone
 
 func stars_left() -> int:
 	var n := 0
@@ -116,7 +108,7 @@ func stars_left() -> int:
 func star_positions() -> Array:
 	var out := []
 	for s in stars:
-		if not s.gone:
+		if not s.gone and stars_on:
 			out.append(s.pos)
 	return out
 
@@ -468,18 +460,18 @@ func update(dt: float, car: CarPhysics) -> void:
 
 	# stars
 	for s in stars:
-		if s.gone:
+		if s.gone or not stars_on:
 			continue
-		var st: Node3D = s.star
-		# tilted towards the sky so the top-down camera sees its face, spinning round
-		st.rotation = Vector3(-0.85, time * 2.0 + s.phase, 0.0)
-		st.position.y = 1.0 + 0.35 * sin(time * 3.0 + s.phase)
+		var st: Sprite3D = s.star
+		# bob up and down and gently pulse
+		st.position.y = 1.9 + 0.35 * sin(time * 3.0 + s.phase)
+		st.scale = Vector3.ONE * (1.0 + 0.07 * sin(time * 5.0 + s.phase))
 		if cp.distance_to(s.pos) < 3.4 and car.hop < 2.5:
 			s.gone = true
 			s.node.visible = false
 			effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
 			fun.emit("star", Vector3(s.pos.x, 0, s.pos.y), stars_left())
-	if stars_left() == 0:
+	if stars_on and stars_left() == 0:
 		fun.emit("all_stars", Vector3(cx, 0, cz), null)
 		spawn_stars()
 

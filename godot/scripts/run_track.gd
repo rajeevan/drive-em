@@ -68,6 +68,7 @@ func build(w: World, which: String) -> void:
 	_make_branches()
 	world.add_path(loop)
 	world.run_loop = loop
+	world.run_fuel_stations()
 	world.run_branches = branches
 	for b in branches:
 		world.add_path(b.pts)
