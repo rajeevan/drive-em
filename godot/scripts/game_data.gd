@@ -6,21 +6,30 @@ const K := "res://assets/kenney/"
 ## Cars the child can pick. "stars" = total stars needed to unlock.
 ## "paint": true if the body colour can be changed. "engine": default engine sound.
 const CARS := [
-	{"id": "sedan", "paint_cell": [13, 1], "label": "Family car", "model": "car/sedan", "stars": 0, "paint": true, "engine": "car"},
-	{"id": "hatch", "paint_cell": [7, 1], "label": "Zippy", "model": "car/hatchback-sports", "stars": 0, "paint": true, "engine": "sports"},
-	{"id": "suv", "paint_cell": [7, 1], "label": "Jeep", "model": "car/suv", "stars": 0, "paint": true, "engine": "car"},
+	{"id": "sedan", "label": "Family car", "model": "res://assets/cars/rally/street_wagon_rapadura", "len": 5.1, "paint_mat": "Body", "stars": 0, "paint": true, "engine": "car"},
+	{"id": "hatch", "label": "Zippy", "model": "res://assets/cars/rally/street_hatchback_rastilho", "len": 4.6, "paint_mat": "Body", "stars": 0, "paint": true, "engine": "sports"},
+	{"id": "suv", "label": "Jeep", "model": "res://assets/cars/rally/rally_suv_citrino", "len": 5.1, "stars": 0, "paint": false, "engine": "car"},
 	{"id": "taxi", "label": "Taxi", "model": "car/taxi", "stars": 10, "paint": false, "engine": "car"},
-	{"id": "icecream", "paint_cell": [15, 1], "label": "Ice cream van", "model": "car/van", "stars": 20, "paint": true, "engine": "truck", "extra": "icecream"},
+	{"id": "pickup", "label": "Pick-up", "model": "res://assets/cars/rally/rally_pickup_cuscuz", "len": 5.5, "stars": 15, "paint": false, "engine": "truck"},
+	{"id": "icecream", "label": "Ice cream van", "model": "res://assets/cars/toy/icecream_pink", "len": 5.0, "stars": 20, "paint": false, "engine": "truck"},
 	{"id": "tractor", "label": "Tractor", "model": "car/tractor", "stars": 30, "paint": false, "engine": "tractor"},
-	{"id": "fire", "label": "Fire truck", "model": "car/firetruck", "stars": 45, "paint": false, "engine": "truck"},
-	{"id": "ambulance", "label": "Ambulance", "model": "car/ambulance", "stars": 60, "paint": false, "engine": "truck"},
-	{"id": "race", "paint_cell": [13, 1], "label": "Race car", "model": "car/race", "stars": 75, "paint": true, "engine": "sports"},
+	{"id": "fire", "label": "Fire truck", "model": "res://assets/cars/toy/fire_red", "len": 6.0, "stars": 45, "paint": false, "engine": "truck"},
+	{"id": "monster", "label": "Monster truck", "model": "res://assets/cars/toy/monster_orange", "len": 4.8, "stars": 55, "paint": false, "engine": "truck"},
+	{"id": "ambulance", "label": "Ambulance", "model": "car/ambulance", "stars": 65, "paint": false, "engine": "truck"},
+	{"id": "race", "label": "Muscle car", "model": "res://assets/cars/toy/muscle_blue", "len": 4.6, "stars": 75, "paint": false, "engine": "sports"},
 	{"id": "bathtub", "label": "Bathtub", "model": "furniture/bathtub", "stars": 90, "paint": false, "engine": "tractor", "extra": "bathtub"},
+	{"id": "rallyvan", "label": "Rally van", "model": "res://assets/cars/rally/rally_van_cafune", "len": 5.3, "stars": 100, "paint": false, "engine": "car"},
 	{"id": "future", "paint_cell": [15, 1], "label": "Space racer", "model": "car/race-future", "stars": 110, "paint": true, "engine": "electric"},
 	{"id": "garbage", "label": "Bin lorry", "model": "car/garbage-truck", "stars": 130, "paint": false, "engine": "truck"},
 ]
-const POLICE_MODEL := "car/police"
-const ROBBER_MODEL := "car/sedan-sports"
+const POLICE_MODEL := "res://assets/cars/toy/police_classic"
+const POLICE_LEN := 4.7
+const ROBBER_MODEL := "res://assets/cars/rally/street_coupe_dengo"
+const ROBBER_LEN := 4.9
+
+## Full path of a car model: Kenney kit models are given relative to K.
+static func model_path(m: String) -> String:
+	return (m if m.begins_with("res://") else K + m) + ".glb"
 
 const COLOURS := [
 	Color("f03a32"), Color("ff8c00"), Color("ffd000"), Color("3cc84a"), Color("19b5f0"),

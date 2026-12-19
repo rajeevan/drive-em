@@ -3,7 +3,11 @@ extends RefCounted
 ## Builds the Safari Run and Jungle Run maps: a winding dirt track round the
 ## map with branches (short cuts and detours) to race along, puddles that
 ## splash, piles of fallen leaves, logs to bump over, animals by the side and
-## plenty of scenery. The car stays on the track: its edges are soft walls.
+## plenty of scenery. Cars may leave the track onto the grass for a while (slower);
+## further out a soft wall turns them back.
+
+## How far past the edge of the track you can drive, in metres.
+const OFF_ROAD := 10.0
 
 const LOOP_POINTS := 16
 const STEP := 3.0
@@ -236,7 +240,10 @@ func _scenery(cfg: Dictionary) -> void:
 				if not _ok_spot(q, edge - 0.5):
 					continue
 				if rng.randf() < 0.45:
-					_tree(cfg, q)
+					# trees stand back a bit, so there's grass to drive on beside the track
+					q = p + n * side * rng.randf_range(OFF_ROAD + 2.0, OFF_ROAD + 7.0) + n * side * world.track_w * 0.5
+					if _ok_spot(q, world.track_w * 0.5 + OFF_ROAD + 1.5):
+						_tree(cfg, q)
 				else:
 					world.add_model(world.pick(cfg.bushes), q.x, q.y, rng.randf_range(0, TAU), _scale(world.pick(cfg.bushes)) * rng.randf_range(0.8, 1.2))
 			i += 2
@@ -246,7 +253,7 @@ func _scenery(cfg: Dictionary) -> void:
 	while n_fill < int(cfg.fill) and tries < 6000:
 		tries += 1
 		var q := Vector2(rng.randf_range(-World.HALF, World.HALF), rng.randf_range(-World.HALF, World.HALF))
-		if not _ok_spot(q, edge + 4.0):
+		if not _ok_spot(q, world.track_w * 0.5 + OFF_ROAD + 2.0):
 			continue
 		var r := rng.randf()
 		if r < 0.55:
@@ -262,8 +269,8 @@ func _scenery(cfg: Dictionary) -> void:
 	for k in 10:
 		var pts: PackedVector2Array = world.pick(all)
 		var p: Vector2 = pts[rng.randi() % pts.size()]
-		var q := p + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * (edge + 7.0)
-		if _ok_spot(q, edge + 2.0):
+		var q := p + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * (world.track_w * 0.5 + OFF_ROAD + 4.0)
+		if _ok_spot(q, world.track_w * 0.5 + OFF_ROAD + 1.5):
 			var key: String = world.pick(cfg.specials)
 			world.add_model(key, q.x, q.y, rng.randf_range(0, TAU), _scale(key))
 	# trees outside the edge of the map
@@ -377,7 +384,7 @@ func _features(cfg: Dictionary) -> void:
 		var pt := _point_on(world.pick(all))
 		var n := Vector2(-pt[1].y, pt[1].x)
 		var side := 1.0 if rng.randf() < 0.5 else -1.0
-		var c: Vector2 = pt[0] + n * side * (world.track_w * 0.5 + 12.0)
+		var c: Vector2 = pt[0] + n * side * (world.track_w * 0.5 + OFF_ROAD + 9.0)
 		var home := Rect2(c - Vector2(6, 6), Vector2(12, 12))
 		if not _ok_spot(c, world.track_w * 0.5 + 6.0):
 			continue

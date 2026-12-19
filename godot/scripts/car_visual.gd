@@ -11,6 +11,8 @@ var model: Node3D
 var front_wheels: Array = []
 var back_wheels: Array = []
 var paint_mats: Array = []
+## Plain body materials of the newer models, recoloured directly.
+var paint_std: Array = []
 var brake_lamps: Array = []
 var reverse_lamps: Array = []
 var smoke: Array = []
@@ -56,9 +58,23 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	if car.get("extra", "") == "bathtub" and not police:
 		model = _build_bathtub()
 	else:
-		model = load(GameData.K + model_path + ".glb").instantiate()
+		model = load(GameData.model_path(model_path)).instantiate()
 	model.scale = Vector3.ONE * SCALE
 	pivot.add_child(model)
+	# newer models come in metres: hide their fake shadow plane and size them to fit
+	var want_len: float = GameData.POLICE_LEN if police else float(car.get("len", 0.0))
+	if police == false and car.get("model", "") == GameData.ROBBER_MODEL:
+		want_len = GameData.ROBBER_LEN
+	if want_len > 0.0:
+		for n in model.find_children("*", "Node3D", true, false):
+			if String(n.name).to_lower().contains("shadow"):
+				n.get_parent().remove_child(n)
+				n.free()
+		model.scale = Vector3.ONE
+		var bb0 := _model_aabb(true)
+		model.scale = Vector3.ONE * (want_len / maxf(bb0.size.z, 0.1))
+		var bb1 := _model_aabb(true)
+		model.position = Vector3(-bb1.get_center().x, -bb1.position.y, -bb1.get_center().z)
 	if car.get("extra", "") == "icecream" and not police:
 		var ic: Node3D = load(GameData.K + "food/ice-cream.glb").instantiate()
 		ic.scale = Vector3.ONE * 2.2
@@ -75,6 +91,18 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	var cell: Array = car.get("paint_cell", [])
 	var can_paint: bool = car.get("paint", false) and not police and cell.size() == 2
 	var shader: Shader = load("res://shaders/car_paint.gdshader")
+	paint_std.clear()
+	var paint_mat: String = car.get("paint_mat", "")
+	if paint_mat != "" and car.get("paint", false) and not police:
+		for m in model.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			for s in mi.mesh.get_surface_count():
+				var src := mi.get_active_material(s) as StandardMaterial3D
+				if src != null and src.resource_name == paint_mat:
+					var pm := src.duplicate() as StandardMaterial3D
+					pm.albedo_texture = null
+					mi.set_surface_override_material(s, pm)
+					paint_std.append(pm)
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		for s in mi.mesh.get_surface_count():
@@ -92,9 +120,10 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	set_paint(colour_index if can_paint else -1)
 	var bb := _model_aabb()
 	length = bb.size.z
-	_add_lamps(bb)
+	if want_len <= 0.0:
+		_add_lamps(bb)   # newer models have their own lamps
 	_add_smoke(bb)
-	if police:
+	if police and want_len <= 0.0:
 		_add_light_bar(bb)
 
 func _build_bathtub() -> Node3D:
@@ -134,11 +163,13 @@ func _build_bathtub() -> Node3D:
 	root.add_child(head)
 	return root
 
-func _model_aabb() -> AABB:
+func _model_aabb(visible_only := false) -> AABB:
 	var bb := AABB()
 	var first := true
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
+		if visible_only and (not mi.visible or String(mi.name).to_lower().contains("shadow")):
+			continue
 		var t := Transform3D.IDENTITY
 		var p: Node = mi
 		while p != pivot:
@@ -245,6 +276,9 @@ func _add_light_bar(bb: AABB) -> void:
 
 ## colour_index -1 keeps the model's own colours.
 func set_paint(colour_index: int) -> void:
+	if colour_index >= 0:
+		for pm in paint_std:
+			pm.albedo_color = GameData.COLOURS[colour_index]
 	for sm in paint_mats:
 		if colour_index >= 0:
 			sm.set_shader_parameter("use_paint", 1.0)

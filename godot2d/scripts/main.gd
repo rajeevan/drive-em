@@ -7,6 +7,8 @@ extends Node2D
 const VIEW_UNITS := 29.0
 ## The car sits below the middle of the screen so you see more of what's ahead.
 const LOOK_AHEAD := 9.0
+## Run maps are for racing: a faster top speed.
+const RUN_SPEED := 1.3
 
 var settings := GameSettings.new()
 var world: World
@@ -40,6 +42,7 @@ var _thumb_src := {}
 var _lead := Vector2.ZERO
 var _stall := 0.0
 var _backup := 0.0
+var _back_blocked := 0.0
 ## Set by automated tests to drive without touch input: Vector2(steer, throttle).
 var test_input = null
 ## The map picker shows once when the game starts; after choosing a new map the
@@ -78,6 +81,7 @@ func _ready() -> void:
 		car.z = p.y
 		car.heading = atan2(d.x, d.y)
 		car.move_heading = car.heading
+		car.speed_scale = RUN_SPEED
 	_build_car()
 
 	camera = Camera2D.new()
@@ -234,7 +238,7 @@ func _process(delta: float) -> void:
 		if test_input != null:
 			steer = test_input.x
 			throttle = test_input.y
-	var max_speed := CarPhysics.MAX_SPEED * car.boost_factor()
+	var max_speed := CarPhysics.MAX_SPEED * car.speed_scale * car.boost_factor()
 	car.accel_scale = gearbox.accel_factor()
 	# fixed small physics steps, so steering feels the same at any frame rate
 	var bump := 0.0
@@ -277,7 +281,7 @@ func _process(delta: float) -> void:
 		_reverse_beep = 0.0
 	sfx.skid(car.drifting, clampf(absf(car.drift_angle) * 3.0, 0.4, 1.0))
 
-	gearbox.update(dt, car.speed, CarPhysics.MAX_SPEED, throttle, car.reversing(), car.braking)
+	gearbox.update(dt, car.speed, CarPhysics.MAX_SPEED * car.speed_scale, throttle, car.reversing(), car.braking)
 	if gearbox.just_shifted:
 		sfx.play("shift", 0.3, randf_range(0.95, 1.05))
 	engine.update(dt, gearbox.rpm, gearbox.engine_load, absf(car.speed) / max_speed)
@@ -286,7 +290,7 @@ func _process(delta: float) -> void:
 	extras.update(dt, car)
 	visual.update_visual(car, dt)
 
-	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * CarPhysics.BOOST)
+	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * car.speed_scale * CarPhysics.BOOST)
 	hud.gear_label = "R" if car.reversing() else str(gearbox.gear + 1)
 	hud.boosting = car.boost_time > 0.0
 	hud.stars_left = extras.stars_left()
@@ -310,13 +314,24 @@ func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
 	var target := atan2(w.x, w.y)
 	var diff := wrapf(target - car.heading, -PI, PI)
 	if _backup > 0.0:
-		_backup -= dt
-		return Vector2(clampf(diff * 1.6, -1.0, 1.0), -0.7)
+		# back up, swinging the nose round, until the car points where the finger
+		# points (then drive off). Give up if backing is blocked too.
+		_backup += dt
+		if absf(car.speed) < 0.4 and car.reversing():
+			_back_blocked += dt
+		else:
+			_back_blocked = 0.0
+		var done := _backup > 0.6 and absf(diff) < 0.45
+		if not (done or _backup > 3.0 or _back_blocked > 0.6):
+			return Vector2(clampf(diff * 2.5, -1.0, 1.0), -0.85)
+		_backup = 0.0
+		_stall = 0.0
 	if absf(car.speed) < 0.6:
 		_stall += dt
-		if _stall > 1.0:
+		if _stall > 0.6:
 			_stall = 0.0
-			_backup = 0.9
+			_backup = 0.001
+			_back_blocked = 0.0
 	else:
 		_stall = 0.0
 	var steer := clampf(-diff * 1.6, -1.0, 1.0)

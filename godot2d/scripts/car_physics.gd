@@ -31,6 +31,9 @@ var steer_angle := 0.0
 var wheel_spin := 0.0
 var wheel_r := 0.45
 var accel_scale := 1.0
+## Run maps are faster (set by the game); grass beside the track slows you a little.
+var speed_scale := 1.0
+var ground_k := 1.0
 var boost_time := 0.0
 var wobble := 0.0
 var bump_cooldown := 0.0
@@ -51,6 +54,10 @@ var touch := 0.0
 var touch_cooldown := 0.0
 var stone_hit := false
 var _last_stone := {}
+
+## Top forward speed right now (boosters, map and grass included).
+func top_speed() -> float:
+	return MAX_SPEED * speed_scale * ground_k * boost_factor()
 
 func boost_factor() -> float:
 	return BOOST if boost_time > 0.0 else 1.0
@@ -75,10 +82,10 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 		speed = 0.0 if absf(speed) <= f else speed - f * signf(speed)
 	elif want == gear:
 		_stopped_for = 0.0
-		var top := (MAX_SPEED * boost_factor() if gear > 0 else MAX_REVERSE) * clampf(absf(throttle), 0.35, 1.0)
+		var top := (top_speed() if gear > 0 else MAX_REVERSE) * clampf(absf(throttle), 0.35, 1.0)
 		var v := speed * gear
 		if v < top:
-			var k := 0.7 if gear < 0 else accel_scale * boost_factor() * (1.0 - 0.6 * clampf(v / (MAX_SPEED * boost_factor()), 0.0, 1.0))
+			var k := 0.7 if gear < 0 else accel_scale * boost_factor() * speed_scale * (1.0 - 0.6 * clampf(v / top_speed(), 0.0, 1.0))
 			speed += gear * ACCEL * dt * k
 		elif v > top + 0.5:
 			speed -= gear * ROLL * dt
@@ -106,7 +113,12 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 				gear_changed = true
 				_stopped_for = 0.0
 				braking = false
-	speed = clampf(speed, -MAX_REVERSE, MAX_SPEED * boost_factor())
+	speed = clampf(speed, -MAX_REVERSE, MAX_SPEED * speed_scale * boost_factor())
+	if world != null and world.has_method("is_run") and world.is_run():
+		var off: float = world.distance_to_track(Vector2(x, z)) - world.track_w * 0.5
+		ground_k = lerpf(1.0, 0.7, clampf(off / 3.0, 0.0, 1.0))
+	else:
+		ground_k = 1.0
 	if boost_time > 0.0:
 		boost_time -= dt
 

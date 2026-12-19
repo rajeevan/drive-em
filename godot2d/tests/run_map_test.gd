@@ -64,7 +64,7 @@ func _process(_d):
 		rival_moved = maxf(rival_moved, (main.extras.rival.pos as Vector2).distance_to(rival_start))
 	if f >= FRAMES:
 		print("  events: ", events)
-		_check(max_off < 2.5, "stays on the track (max %.1f m past the edge)" % max_off)
+		_check(max_off < RunTrack.OFF_ROAD + 0.5, "never past the off-road limit (max %.1f m past the edge)" % max_off)
 		_check(max_stuck < 1.0, "never stuck (%.1f s)" % max_stuck)
 		_check(speed_sum / f > 10.0, "keeps a good speed (avg %.1f)" % (speed_sum / f))
 		_check(events.get("lap", 0) >= 1, "finished a lap")

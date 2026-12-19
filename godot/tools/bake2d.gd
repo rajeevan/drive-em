@@ -91,7 +91,9 @@ func _run() -> void:
 		stage.add_child(v)
 		v.build(c, 0, c.get("police", false))
 		await process_frame
-		var can_paint: bool = c.get("paint", false) and c.get("paint_cell", []).size() == 2 and not c.get("police", false)
+		var can_paint: bool = c.get("paint", false) and (c.get("paint_cell", []).size() == 2 or c.has("paint_mat")) and not c.get("police", false)
+		for pm in v.paint_std:
+			pm.albedo_color = PAINT_KEY
 		for sm in v.paint_mats:
 			sm.set_shader_parameter("use_paint", 1.0 if can_paint else 0.0)
 			sm.set_shader_parameter("paint", PAINT_KEY)
@@ -290,6 +292,8 @@ func _thumb(id: String, car: Dictionary) -> void:
 	v.build(car, 0, car.get("police", false))
 	for sm in v.paint_mats:
 		sm.set_shader_parameter("paint", PAINT_KEY)
+	for pm in v.paint_std:
+		pm.albedo_color = PAINT_KEY
 	v.rotation.y = 0.35
 	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.near = 0.05

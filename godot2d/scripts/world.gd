@@ -462,7 +462,7 @@ func track_push(x: float, z: float, r: float) -> Vector2:
 		return Vector2.ZERO
 	var p := Vector2(x, z)
 	var nd: Array = nearest_on_track(p)
-	var allowed := track_w * 0.5 + 1.8 - r
+	var allowed := track_w * 0.5 + RunTrack.OFF_ROAD - r
 	var d: float = nd[1]
 	if d <= allowed:
 		return Vector2.ZERO

@@ -866,7 +866,7 @@ func _update_rival(dt: float, car: CarPhysics) -> void:
 	var r := rival
 	var cp := Vector2(car.x, car.z)
 	var d: float = (r.pos as Vector2).distance_to(cp)
-	var target := 8.0 if d > 80.0 else (15.5 if d < 30.0 else 13.0)
+	var target := (8.0 if d > 80.0 else (15.5 if d < 30.0 else 13.0)) * car.speed_scale
 	r.speed += (target - r.speed) * minf(1.0, dt * 1.2)
 	var route: PackedVector2Array = r.route
 	var move: float = r.speed * dt

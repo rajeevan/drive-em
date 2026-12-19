@@ -190,7 +190,7 @@ func _build() -> void:
 	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
 	_toggle(par, "Extra pretty graphics (fast tablets)", func(): return settings.pretty, func(): settings.pretty = not settings.pretty; _emit("graphics"))
 	var credits := Label.new()
-	credits.text = "3D models: Kenney (kenney.nl), CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
+	credits.text = "3D models: Kenney (kenney.nl), Vuena toy cars and Kayque Rotondo rally cars, all CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
 	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	credits.add_theme_font_size_override("font_size", 18)
 	credits.add_theme_color_override("font_color", Color("667"))
