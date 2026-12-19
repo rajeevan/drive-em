@@ -56,6 +56,7 @@ func _process(_d):
 	var p = plan[step]
 	var n: int = p[4]
 	if f == 5:
+		main.settings.rider_view = OS.get_environment("RIDER") == "1"
 		if p[1] is String:
 			var w = main.world
 			var at := Vector2.ZERO

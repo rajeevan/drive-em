@@ -9,6 +9,14 @@ const VIEW_UNITS := 29.0
 const LOOK_AHEAD := 9.0
 ## Run maps are for racing: a faster top speed.
 const RUN_SPEED := 1.3
+## City Rider camera: closer, lower (ground squashed more, tall things lean more,
+## stronger depth), with the car near the bottom of the screen.
+const RIDER_ZOOM := 0.62
+const RIDER_AHEAD := 21.0
+const RIDER_SQUASH := 0.46
+const RIDER_TILT := 1.45
+const RIDER_PERSP := 0.028
+var guide: GuideArrow
 
 var settings := GameSettings.new()
 var world: World
@@ -71,6 +79,8 @@ func _ready() -> void:
 	extras.fun.connect(_on_fun)
 	visual = CarVisual.new()
 	add_child(visual)
+	guide = GuideArrow.new()
+	add_child(guide)
 	car.x = 0.0
 	car.z = -4.0
 	if world.is_run():
@@ -224,7 +234,7 @@ func _process(delta: float) -> void:
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
-		hud.absolute = not settings.turn_view
+		hud.absolute = not (settings.turn_view or settings.rider_view)
 		hud.keyboard_drive()
 		steer = hud.steer
 		throttle = hud.throttle
@@ -288,6 +298,7 @@ func _process(delta: float) -> void:
 
 	_update_camera(dt)
 	extras.update(dt, car)
+	_update_guide(dt)
 	visual.update_visual(car, dt)
 
 	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * car.speed_scale * CarPhysics.BOOST)
@@ -338,11 +349,24 @@ func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
 	var throttle := power * lerpf(1.0, 0.5, clampf(absf(diff) / PI * 1.5, 0.0, 1.0))
 	return Vector2(steer, throttle)
 
+## Switches the camera between the normal high view and the low City Rider view.
+func _set_view_angle(rider: bool) -> void:
+	View.squash = RIDER_SQUASH if rider else 0.7
+	View.tilt = RIDER_TILT if rider else 0.9
+	View.persp = RIDER_PERSP if rider else 0.008
+
 func _update_camera(dt: float, snap := false) -> void:
 	var z := clampf(settings.zoom, 0.5, 3.0)
 	var fwd: Vector2
 	var desired: Vector2
-	if settings.turn_view:
+	_set_view_angle(settings.rider_view)
+	if settings.rider_view:
+		# City Rider: close and low behind the car, seeing far down the road
+		z *= RIDER_ZOOM
+		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 5.0))
+		fwd = Vector2(sin(_cam_heading), cos(_cam_heading))
+		desired = Vector2(car.x, car.z) + fwd * RIDER_AHEAD * z
+	elif settings.turn_view:
 		# follow the car's turns smoothly; reversing doesn't swing the camera round
 		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
 		fwd = Vector2(sin(_cam_heading), cos(_cam_heading))
@@ -368,6 +392,29 @@ func _update_camera(dt: float, snap := false) -> void:
 	View.cam_center = camera.position
 	View.cam_up = fwd
 	View.apply()
+
+## The floating arrow: points the way to whoever you're chasing (the cheeky car in
+## police chase, the rival on the runs), or to the nearest star in City Rider.
+func _update_guide(dt: float) -> void:
+	var cp := Vector2(car.x, car.z)
+	var target = null
+	if _police_on():
+		target = extras.robber_lane_pos()
+	elif world.is_run() and not extras.rival.is_empty():
+		var rp: Vector2 = extras.rival.pos
+		# only while the rival is ahead of us
+		var fwd := Vector2(sin(car.heading), cos(car.heading))
+		if (rp - cp).dot(fwd) > 0.0:
+			target = rp
+	elif settings.rider_view:
+		var best := INF
+		for p in extras.star_positions():
+			var d := cp.distance_squared_to(p)
+			if d < best:
+				best = d
+				target = p
+	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (settings.rider_view or _police_on() or world.is_run())
+	guide.update_guide(dt, cp, target if show else null)
 
 # ------------------------------------------------------------------ events
 

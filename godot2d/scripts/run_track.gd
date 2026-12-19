@@ -90,16 +90,34 @@ func _catmull(ctrl: Array, closed: bool) -> PackedVector2Array:
 
 func _make_loop() -> void:
 	var ctrl := []
-	for i in LOOP_POINTS:
-		var a := TAU * i / LOOP_POINTS + rng.randf_range(-0.08, 0.08)
-		var r := rng.randf_range(175.0, 245.0)
-		ctrl.append(Vector2(cos(a) * r, sin(a) * r * 0.95))
+	if kind == "safari":
+		# the savanna: a wide, flowing oval with long fast straights and one S-bend
+		var n := 14
+		for i in n:
+			var a := TAU * i / n
+			var rx := 255.0
+			var rz := 150.0 + 35.0 * sin(a * 2.0 + 0.6)
+			var p := Vector2(cos(a) * rx, sin(a) * rz)
+			# squash the ends towards a stadium shape: long straight sides
+			p.x = signf(p.x) * pow(absf(p.x) / rx, 0.6) * rx
+			p.y += 28.0 * sin(a * 3.0)
+			ctrl.append(p + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)))
+	else:
+		# the jungle: a twisty, winding trail with four big hairpin lobes
+		var n := 32
+		for i in n:
+			var a := TAU * i / n
+			var r := 185.0 + 62.0 * sin(a * 4.0 + 0.4) + 12.0 * sin(a * 9.0)
+			ctrl.append(Vector2(cos(a) * r, sin(a) * r) + Vector2(rng.randf_range(-4, 4), rng.randf_range(-4, 4)))
 	loop = _catmull(ctrl, true)
 
 func _make_branches() -> void:
 	var n := loop.size()
 	# a short cut across the middle, two inner detours and an outer one
-	var plans := [[0.05, 0.52, "cross"], [0.18, 0.33, "inner"], [0.62, 0.80, "inner"], [0.40, 0.50, "outer"]]
+	var plans := [[0.05, 0.52, "cross"], [0.28, 0.40, "outer"], [0.66, 0.84, "inner"]]
+	if kind == "jungle":
+		# shortcuts across the necks of three of the four lobes
+		plans = [[0.172, 0.42, "cut"], [0.44, 0.655, "cut"], [0.672, 0.92, "cut"]]
 	for pl in plans:
 		var ia := int(n * pl[0])
 		var ib := int(n * pl[1])
@@ -120,6 +138,8 @@ func _make_branches() -> void:
 				ctrl.append(a + ta * 18.0 - a.normalized() * 25.0)
 				ctrl.append(mid * 0.62 + mid.orthogonal().normalized() * rng.randf_range(-20, 20))
 				ctrl.append(b - tb * 18.0 - b.normalized() * 25.0)
+			"cut":
+				ctrl.append((a + b) * 0.5 * 0.92)
 			"outer":
 				var mid := (a + b) * 0.5
 				var out_to := mid.normalized() * minf(mid.length() + 45.0, World.HALF - 25.0)
@@ -336,7 +356,7 @@ func _features(cfg: Dictionary) -> void:
 	# a ramp on the short cut, logs to bump over on the detours
 	for b in branches:
 		var pts: PackedVector2Array = b.pts
-		if b.kind == "cross":
+		if b.kind == "cross" or (kind == "jungle" and b == branches[1]):
 			for f in [0.35, 0.7]:
 				var i := int(pts.size() * f)
 				var t := (pts[i + 1] - pts[i - 1]).normalized()

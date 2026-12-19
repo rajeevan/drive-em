@@ -44,6 +44,18 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	close.add_theme_stylebox_override("hover", _box_style(Color("4cc400")))
 	close.add_theme_stylebox_override("pressed", _box_style(Color("2d8c00")))
 	close.pressed.connect(func(): closed.emit())
+	# changing the map sits right at the top, next to Drive!, so it's easy to find
+	var map_b := Button.new()
+	map_b.text = "  Change map  "
+	map_b.add_theme_font_size_override("font_size", 34)
+	map_b.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	map_b.add_theme_stylebox_override("hover", _box_style(Color("a6e0ff")))
+	map_b.add_theme_stylebox_override("pressed", _box_style(Color("6cc4f5")))
+	map_b.pressed.connect(func(): changed.emit("map"))
+	top.add_child(map_b)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(16, 0)
+	top.add_child(gap)
 	top.add_child(close)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -174,8 +186,9 @@ func _build() -> void:
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
 	_section("Map")
 	var view := _row()
-	_toggle(view, "Map stays still", func(): return not settings.turn_view, func(): settings.turn_view = false; _emit("view"))
-	_toggle(view, "Map turns with the car", func(): return settings.turn_view, func(): settings.turn_view = true; _emit("view"))
+	_toggle(view, "Map stays still", func(): return not settings.turn_view and not settings.rider_view, func(): settings.turn_view = false; settings.rider_view = false; _emit("view"))
+	_toggle(view, "Map turns with the car", func(): return settings.turn_view and not settings.rider_view, func(): settings.turn_view = true; settings.rider_view = false; _emit("view"))
+	_toggle(view, "City Rider (low, behind the car)", func(): return settings.rider_view, func(): settings.rider_view = true; _emit("view"))
 
 	_section("Sound")
 	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))
