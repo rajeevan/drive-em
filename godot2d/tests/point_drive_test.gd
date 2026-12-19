@@ -1,0 +1,37 @@
+extends SceneTree
+## Point-to-drive with the map standing still: the car goes where the finger points on screen.
+var main
+var f := 0
+var fails := 0
+var phase := 0
+var start := Vector2.ZERO
+const CASES := [[Vector2(1, 0), Vector2(-1, 0)], [Vector2(0, -1), Vector2(0, 1)], [Vector2(-1, 0), Vector2(1, 0)], [Vector2(0, 1), Vector2(0, -1)]]
+
+func _init():
+	main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+
+func _process(_d):
+	f += 1
+	if f < 3:
+		return false
+	main.settings.turn_view = false
+	if phase >= CASES.size():
+		print("FAILURES: ", fails)
+		quit(1 if fails > 0 else 0)
+		return true
+	if f == 3:
+		main.car.x = 0.0; main.car.z = 0.0; main.car.speed = 0.0
+		main.car.heading = 0.0; main.car.move_heading = 0.0
+		start = Vector2.ZERO
+	main.hud.point_dir = CASES[phase][0]
+	main.hud.point_power = 1.0
+	if f == 3 + (260 if phase == 3 else 150):
+		var moved := Vector2(main.car.x, main.car.z) - start
+		var want: Vector2 = CASES[phase][1]
+		var ok := moved.length() > 8.0 and moved.normalized().dot(want) > 0.6
+		print("  ", "ok  " if ok else "FAIL", " finger ", CASES[phase][0], " -> moved ", moved.round())
+		if not ok: fails += 1
+		phase += 1
+		f = 2
+	return false

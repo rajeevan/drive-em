@@ -9,7 +9,7 @@ static var cam_up := Vector2(0, -1)
 ## by squash, and tall things lean up the screen by tilt per unit of height.
 static var squash := 0.7
 static var tilt := 0.9
-static var persp := 0.012
+static var persp := 0.008
 static var sun := Vector2(0.6, 0.45)
 
 static func apply() -> void:

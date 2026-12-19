@@ -166,6 +166,10 @@ func _build() -> void:
 	var side := _row()
 	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
+	_section("Map")
+	var view := _row()
+	_toggle(view, "Map stays still", func(): return not settings.turn_view, func(): settings.turn_view = false; _emit("view"))
+	_toggle(view, "Map turns with the car", func(): return settings.turn_view, func(): settings.turn_view = true; _emit("view"))
 
 	_section("Sound")
 	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))

@@ -37,6 +37,9 @@ var _music_streams := {}
 var _amb_streams := {}
 var _fade_music := 1.0
 var _thumb_src := {}
+var _lead := Vector2.ZERO
+var _stall := 0.0
+var _backup := 0.0
 ## Set by automated tests to drive without touch input: Vector2(steer, throttle).
 var test_input = null
 
@@ -159,9 +162,17 @@ func _process(delta: float) -> void:
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
+		hud.absolute = not settings.turn_view
 		hud.keyboard_drive()
 		steer = hud.steer
 		throttle = hud.throttle
+		if hud.absolute and hud.point_power > 0.0:
+			var st := _point_drive(dt, hud.point_dir, hud.point_power)
+			steer = st.x
+			throttle = st.y
+		else:
+			_stall = 0.0
+			_backup = 0.0
 		if test_input != null:
 			steer = test_input.x
 			throttle = test_input.y
@@ -232,21 +243,51 @@ func _process(delta: float) -> void:
 		_save_timer = 20.0
 		settings.save()
 
+## Point-to-drive: turn towards where the finger points on the screen and drive.
+## If the car is pushing against something and not moving, it backs up a little by itself.
+func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
+	var up_w := Vector2(sin(_cam_heading), cos(_cam_heading))
+	var right_w := Vector2(-cos(_cam_heading), sin(_cam_heading))
+	var w := right_w * dir.x - up_w * dir.y
+	var target := atan2(w.x, w.y)
+	var diff := wrapf(target - car.heading, -PI, PI)
+	if _backup > 0.0:
+		_backup -= dt
+		return Vector2(clampf(diff * 1.6, -1.0, 1.0), -0.7)
+	if absf(car.speed) < 0.6:
+		_stall += dt
+		if _stall > 1.0:
+			_stall = 0.0
+			_backup = 0.9
+	else:
+		_stall = 0.0
+	var steer := clampf(-diff * 1.6, -1.0, 1.0)
+	var throttle := power * lerpf(1.0, 0.5, clampf(absf(diff) / PI * 1.5, 0.0, 1.0))
+	return Vector2(steer, throttle)
+
 func _update_camera(dt: float, snap := false) -> void:
-	# follow the car's turns smoothly; reversing doesn't swing the camera round
-	_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
-	var fwd := Vector2(sin(_cam_heading), cos(_cam_heading))
 	var z := clampf(settings.zoom, 0.5, 3.0)
-	var desired := Vector2(car.x, car.z) + fwd * LOOK_AHEAD * z
+	var fwd: Vector2
+	var desired: Vector2
+	if settings.turn_view:
+		# follow the car's turns smoothly; reversing doesn't swing the camera round
+		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
+		fwd = Vector2(sin(_cam_heading), cos(_cam_heading))
+		desired = Vector2(car.x, car.z) + fwd * LOOK_AHEAD * z
+	else:
+		# the map stays still; the camera glides a little ahead of where the car is going
+		_cam_heading = 0.0
+		fwd = Vector2(0, 1)
+		var vel := Vector2(sin(car.move_heading), cos(car.move_heading)) * car.speed
+		var lead := vel / CarPhysics.MAX_SPEED * LOOK_AHEAD * 0.8 * z + fwd * 2.5 * z
+		_lead = lead if snap else _lead.lerp(lead, minf(1.0, dt * 1.2))
+		desired = Vector2(car.x, car.z) + _lead
 	if snap:
 		_cam_pos = desired
 	else:
-		_cam_pos = _cam_pos.lerp(desired, minf(1.0, dt * 6.0))
-	var shake := Vector2.ZERO
-	if _shake > 0.0:
-		_shake = maxf(0.0, _shake - dt * 1.5)
-		shake = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake
-	camera.position = _cam_pos + shake
+		_cam_pos = _cam_pos.lerp(desired, minf(1.0, dt * 5.0))
+	# no camera shake: a moving screen makes some people feel sick
+	camera.position = _cam_pos
 	camera.rotation = PI - _cam_heading
 	var vp_h := get_viewport().get_visible_rect().size.y
 	var ppu := vp_h / (VIEW_UNITS * z)
@@ -412,6 +453,9 @@ func _on_setting_changed(what: String) -> void:
 			sfx.play("horn_beep", 0.5, 0.8)
 		"graphics":
 			apply_graphics()
+			sfx.play("click", 0.5)
+		"view":
+			_update_camera(1.0, true)
 			sfx.play("click", 0.5)
 		"dial", "zoom", "unlock":
 			sfx.play("click", 0.5)

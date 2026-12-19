@@ -17,6 +17,10 @@ var settings: GameSettings
 var world: World
 var steer := 0.0
 var throttle := 0.0
+## Point-to-drive (map stays still): finger direction on screen and how far out it is.
+var absolute := false
+var point_dir := Vector2.ZERO
+var point_power := 0.0
 var dial_angle := 0.0     # where the knob is drawn
 var dial_amount := 0.0
 
@@ -132,6 +136,8 @@ func _input(event: InputEvent) -> void:
 				steer = 0.0
 				throttle = 0.0
 				dial_amount = 0.0
+				point_dir = Vector2.ZERO
+				point_power = 0.0
 			_touches.erase(t.index)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
@@ -155,6 +161,17 @@ func _hit(p: Vector2) -> String:
 func _dial_move(p: Vector2) -> void:
 	var v := (p - dial_center()) / dial_radius()
 	var d := v.length()
+	if absolute:
+		# point-to-drive: the dial gives a direction on the screen and how fast
+		dial_amount = minf(d, 1.0)
+		dial_angle = atan2(v.x, -v.y)
+		if d < DEAD_ZONE:
+			point_dir = Vector2.ZERO
+			point_power = 0.0
+		else:
+			point_dir = v / d
+			point_power = clampf((d - DEAD_ZONE) / (1.0 - DEAD_ZONE), 0.35, 1.0)
+		return
 	if d < DEAD_ZONE:
 		steer = 0.0
 		throttle = 0.0
@@ -247,6 +264,19 @@ func _draw_dial(s: float) -> void:
 	var r := dial_radius()
 	draw_circle(c, r, Color(1, 1, 1, 0.22))
 	draw_arc(c, r, 0, TAU, 64, Color(1, 1, 1, 0.75), 6.0 * s, true)
+	if absolute:
+		# point-to-drive: a plain ring with four arrows
+		draw_arc(c, r - 10.0 * s, 0, TAU, 64, Color(0.35, 0.9, 0.45, 0.8), 10.0 * s, true)
+		for a in [0.0, PI * 0.5, PI, PI * 1.5]:
+			var dir := Vector2(sin(a), -cos(a))
+			var side := Vector2(-dir.y, dir.x)
+			var tip := c + dir * r * 0.62
+			draw_colored_polygon(PackedVector2Array([tip + dir * 20 * s, tip - dir * 10 * s + side * 18 * s, tip - dir * 10 * s - side * 18 * s]), Color(1, 1, 1, 0.85))
+	else:
+		_draw_dial_relative(c, r, s)
+	_draw_knob(c, r, s)
+
+func _draw_dial_relative(c: Vector2, r: float, s: float) -> void:
 	# forward half (green) and reverse wedge (orange)
 	var rev := deg_to_rad(125.0)
 	draw_arc(c, r - 10.0 * s, -PI * 0.5 - rev, -PI * 0.5 + rev, 48, Color(0.35, 0.9, 0.45, 0.8), 10.0 * s, true)
@@ -255,7 +285,8 @@ func _draw_dial(s: float) -> void:
 	var up := c + Vector2(0, -r * 0.62)
 	draw_colored_polygon(PackedVector2Array([up + Vector2(0, -22 * s), up + Vector2(20 * s, 8 * s), up + Vector2(-20 * s, 8 * s)]), Color(1, 1, 1, 0.9))
 	_text(c + Vector2(-40 * s, r * 0.75), "R", int(34 * s), Color(1, 0.75, 0.4), HORIZONTAL_ALIGNMENT_CENTER, 80 * s, int(6 * s))
-	# knob
+
+func _draw_knob(c: Vector2, r: float, s: float) -> void:
 	var k := c + Vector2(sin(dial_angle), -cos(dial_angle)) * dial_amount * r * 0.78
 	draw_circle(k + Vector2(4, 6) * s, 46.0 * s, Color(0, 0, 0, 0.25))
 	var kc := Color(1, 0.55, 0.2) if throttle < 0.0 else Color(0.2, 0.75, 1.0)
