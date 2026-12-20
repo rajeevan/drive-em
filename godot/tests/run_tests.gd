@@ -29,6 +29,7 @@ func _init():
 	test_fuel()
 	test_maths()
 	test_theme_park()
+	test_water_park()
 	test_delivery()
 	test_new_maps()
 	test_new_town()
@@ -416,6 +417,39 @@ func test_theme_park():
 	check(ended[0], "the ride comes back to the station (%.0f s)" % t)
 	check(t > 15.0 and t < 70.0, "a ride lasts a good while but not too long")
 	check(top > 12.0, "it gets fast on the drops (%.1f m/s)" % top)
+
+func test_water_park():
+	print("water park")
+	check(not world.water_park.is_empty(), "town has a water park")
+	var wp: Dictionary = world.water_park
+	check(not world.blocked(wp.entrance.x, wp.entrance.y, CarPhysics.RADIUS + 0.3), "the water park gate is open")
+	check(not world.blocked(wp.road_point.x, wp.road_point.y, CarPhysics.RADIUS + 0.5), "you leave the water park onto a free road")
+	var fx := Effects.new()
+	root.add_child(fx)
+	var w := WaterPark.new()
+	root.add_child(w)
+	w.setup(world, fx)
+	check(w.at_gate(wp.entrance), "driving into the water park gate starts a ride")
+	var c := CarPhysics.new()
+	w.start_ride()
+	var t := 0.0
+	var top := 0.0
+	var high := 0.0
+	var kinds := {}
+	w.event.connect(func(k): kinds[k] = true)
+	while t < 120.0 and not kinds.has("end"):
+		w.update(1.0 / 30.0, c)
+		top = maxf(top, w._v)
+		high = maxf(high, c.hop)
+		t += 1.0 / 30.0
+	check(kinds.has("end"), "the water ride finishes (%.0f s)" % t)
+	check(kinds.has("top") and kinds.has("splash"), "it goes up the tower and splashes into the pool")
+	check(t > 20.0 and t < 70.0, "a water ride lasts a good while but not too long")
+	check(top > 10.0, "it goes fast down the slide (%.1f m/s)" % top)
+	check(high > 12.0, "the slide starts up high (%.1f m)" % high)
+	check(not w.riding, "the car is let go after the ride")
+	w.queue_free()
+	fx.queue_free()
 
 func test_delivery():
 	print("delivery")

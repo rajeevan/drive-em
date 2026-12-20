@@ -46,6 +46,13 @@ func _init():
 		["delivery", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 1.8],
 		["picker", null, 0.0, Vector2(0, 0), 20],
 		["settings2", null, 0.0, Vector2(0, 0), 20],
+		["wpark", "wpark", 0.0, Vector2(0, 0.0), 30, 2.4],
+		["wride1", "wpark", 0.0, Vector2(0, 0.0), 260],
+		["wride2", "wpark", 0.0, Vector2(0, 0.0), 560],
+		["wride3", "wpark", 0.0, Vector2(0, 0.0), 760],
+		["wride4", "wpark", 0.0, Vector2(0, 0.0), 900],
+		["settings_view", null, 0.0, Vector2(0, 0), 20],
+		["pause", null, 0.0, Vector2(0, 0), 20],
 		["hill", "hill", 0.0, Vector2(0, 0.0), 30],
 		["hill_drive", "hill", 0.0, Vector2(0, 1.0), 110],
 		["pothole", "pothole", 0.0, Vector2(0, 0.0), 30],
@@ -162,6 +169,12 @@ func _process(_d):
 		if p[0] == "delivery":
 			main.settings.delivery_mode = true
 			main._apply_delivery()
+		if p[1] is String and p[1] == "wpark":
+			var wp: Dictionary = main.world.water_park
+			p[1] = wp.road_point + Vector2(0, -6)
+			p[2] = 0.0
+			if p[0].begins_with("wride"):
+				main.wpark.start_ride()
 		if p[1] is String and p[1] == "park":
 			var tp: Dictionary = main.world.theme_park
 			p[1] = tp.road_point + Vector2(0, 8)
@@ -233,6 +246,11 @@ func _process(_d):
 		if p[0] == "police":
 			main._set_police(true)
 			main.visual.lights_on = true
+		if p[0] == "settings_view":
+			SettingsPanel.last_tab = "View"
+			main._open_settings()
+		if p[0] == "pause":
+			main._open_pause()
 		if p[0] == "settings" or p[0] == "settings2":
 			main._open_settings()
 		if p[0] == "settings2":

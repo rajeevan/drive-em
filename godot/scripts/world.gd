@@ -36,6 +36,7 @@ var car_wash := {}
 var lamps: Array = []         # Vector3: where street lamps glow at night
 var houses: Array = []        # {p: Vector2, door: Vector2}: delivery addresses
 var theme_park := {}         # {rect, center, front, entrance, road_point, road_dir}
+var water_park := {}         # same shape as theme_park
 var depot := {}              # {p, dir}: where delivery jobs start (town only)
 var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
@@ -403,6 +404,7 @@ func _build_blocks() -> void:
 					else: _house_block(rect, false)
 				GameData.Zone.BEACH:
 					if ix == 4 and iz == 1: _lagoon(rect)
+					elif ix == 4 and iz == 2: _water_park(rect)
 					elif r < 0.55: _beach_block(rect)
 					else: _house_block(rect, false)
 
@@ -573,6 +575,48 @@ func _theme_park(rect: Rect2) -> void:
 		put("coaster/tree-large", x0 + 2.5, z0 + 4.0 + k * 4.0 if k < 3 else z1 - 4.0 - (k - 3) * 4.0, 0.0, 3.2)
 	for k in 4:
 		put("coaster/bench", x0 + 4.0, c.y + (-18.0 if k < 2 else 18.0) + (k % 2) * 3.0, PI * 0.5, 3.0)
+
+## The water park (Sunny Beach): a fenced block with a gate facing town, a big
+## pool and a slide tower. The ride itself (lift, slides, splash) is built by
+## WaterPark; here go the solid bits and the palms and loungers round the edge.
+## Park space: x across, z from the gate (-) to the back (+), as in ThemePark.
+const WP_POOL := Vector3(-15.0, 0.0, -7.0)   # x, (unused), z and the pool radius below
+const WP_POOL_R := 11.0
+const WP_TOWER := Vector2(22.0, 10.0)
+
+func _water_park(rect: Rect2) -> void:
+	var c := rect.get_center()
+	var front := Vector2(-1, 0)
+	var entrance := Vector2(rect.position.x + 1.5, c.y)
+	var road_x: float = rect.position.x - 3.0 - ROAD_W * 0.5
+	water_park = {"rect": rect, "center": c, "front": front, "entrance": entrance,
+		"road_point": Vector2(road_x + 2.5, c.y + 4.0), "road_dir": Vector2(0, 1)}
+	var back := -front
+	var side := Vector2(back.y, -back.x)
+	var to_plain := func(px: float, pz: float) -> Vector2: return c + side * px + back * pz
+	# the pool and the slide tower are solid (kept through the collider rebuild)
+	var pc: Vector2 = to_plain.call(WP_POOL.x, WP_POOL.z)
+	circle(pc.x, pc.y, WP_POOL_R + 0.5, "water")
+	water_areas.append({"c": pc, "r": WP_POOL_R})
+	var tc: Vector2 = to_plain.call(WP_TOWER.x, WP_TOWER.y)
+	circle(tc.x, tc.y, 3.5, "park")
+	# palms, parasols and loungers round the edge, leaving the middle for the rides
+	for k in 22:
+		var t := float(k) / 22.0
+		var p: Vector2
+		var e := 2.5
+		match k % 4:
+			0: p = Vector2(lerpf(rect.position.x + e, rect.end.x - e, t), rect.position.y + e)
+			1: p = Vector2(lerpf(rect.position.x + e, rect.end.x - e, t), rect.end.y - e)
+			2: p = Vector2(rect.end.x - e, lerpf(rect.position.y + e, rect.end.y - e, t))
+			_: p = Vector2(rect.position.x + e, lerpf(rect.position.y + e, rect.end.y - e, t))
+		if absf(p.y - c.y) < 9.0 and p.x < c.x - 20.0:
+			continue   # keep the gate clear
+		if k % 3 == 0:
+			put(pick(["city-commercial/detail-parasol-a", "city-commercial/detail-parasol-b"]), p.x, p.y, range_f(0, TAU), 12.0)
+		else:
+			put(pick(["pirate/palm-straight", "pirate/palm-bend"]), p.x, p.y, range_f(0, TAU), 2.0)
+			circle(p.x, p.y, 1.1, "tree")
 
 ## Buildings along each side of a block, facing the road.
 func _ring_of(rect: Rect2, models: Array, scale_range: Vector2, spacing: float, inset: float, depth: float) -> void:
@@ -898,6 +942,8 @@ func _build_road_features() -> void:
 	# keep the road in front of the theme park gate clear
 	if not theme_park.is_empty():
 		slots = slots.filter(func(sp): return Vector2(sp.x, sp.z).distance_to(theme_park.road_point) > 25.0)
+	if not water_park.is_empty():
+		slots = slots.filter(func(sp): return Vector2(sp.x, sp.z).distance_to(water_park.road_point) > 25.0)
 	for sp in slots:
 		if absf(sp.x) < 60.0 and absf(sp.z) < 60.0 and absf(sp.x) + absf(sp.z) > 30.0:
 			car_wash = sp
@@ -1502,7 +1548,7 @@ func _bend_world() -> void:
 		recorded[i][1] = _warp_xform(recorded[i][1])
 	var keep := []
 	for c in colliders:
-		if not c.kind in ["water", "wash"]:
+		if not c.kind in ["water", "wash", "park"]:
 			continue
 		var cc := warp(Vector2(c.cx(), c.cz()))
 		var w: float = c.x1 - c.x0
@@ -1539,8 +1585,9 @@ func _bend_world() -> void:
 		var home: Rect2 = wd.home
 		home.position += warp_d(home.get_center())
 		wd.home = home
-	if not theme_park.is_empty():
-		var tp := theme_park
+	for tp in [theme_park, water_park]:
+		if tp.is_empty():
+			continue
 		tp.plain_center = tp.center
 		tp.plain_front = tp.front
 		tp.road_dir = warp_dir(tp.road_point, tp.road_dir)

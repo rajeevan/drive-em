@@ -15,6 +15,8 @@ var sky: SkyWeather
 var delivery: Delivery
 var park: ThemePark
 var sea_fun: SeaFun
+var wpark: WaterPark
+var pause_menu: Control
 var _ride_car := {}
 
 var settings := GameSettings.new()
@@ -110,6 +112,10 @@ func _ready() -> void:
 	add_child(park)
 	park.setup(world)
 	park.event.connect(_on_ride)
+	wpark = WaterPark.new()
+	add_child(wpark)
+	wpark.setup(world, effects)
+	wpark.event.connect(_on_water_ride)
 	sea_fun = SeaFun.new()
 	add_child(sea_fun)
 	sea_fun.setup(world)
@@ -349,6 +355,13 @@ func _switch_zone_audio(z: int) -> void:
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
+	if _paused:
+		# everything stands still while a menu is open; the camera still follows
+		# the settings (zoom, view) so you can see the change
+		engine.update(dt, 0.0, 0.0, 0.0)
+		if not park.riding and not wpark.riding:
+			_update_camera(dt)
+		return
 	sky.update(dt, Vector3(car.x, 0, car.z), Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed)
 	hud.wipers = settings.rider_view and sky.rain > 0.3 and not park.riding
 	park.update(dt)
@@ -358,9 +371,22 @@ func _process(delta: float) -> void:
 		engine.update(dt, 0.0, 0.0, 0.0)
 		hud.riding = true
 		return
+	wpark.update(dt, car)
+	if wpark.riding:
+		camera.global_transform = wpark.ride_camera(car)
+		camera.fov = 65.0
+		engine.update(dt, 0.45, 0.3, absf(car.speed) / CarPhysics.MAX_SPEED)
+		visual.update_visual(car, dt)
+		hud.riding = true
+		return
 	hud.riding = false
 	if park.at_gate(Vector2(car.x, car.z)) and not _paused:
 		_start_ride()
+		return
+	if wpark.at_gate(Vector2(car.x, car.z)) and not _paused:
+		car.speed = 0.0
+		guide.visible = false
+		wpark.start_ride()
 		return
 	var steer := 0.0
 	var throttle := 0.0
@@ -785,6 +811,34 @@ func _on_ride(kind: String) -> void:
 			sfx.play("victory", 0.8)
 			effects.confetti(_cp3() + Vector3.UP * 2.0, 140)
 
+func _on_water_ride(kind: String) -> void:
+	match kind:
+		"start":
+			hud.message = "Water park!"
+			hud.message_time = 2.5
+			sfx.play("levelup", 0.7)
+		"top":
+			sfx.play("wheee", 1.0, randf_range(0.95, 1.1))
+			sfx.play("whoosh", 0.7)
+		"splash":
+			sfx.play("splash", 1.0)
+			sfx.play("splash", 0.7, 0.8)
+			effects.confetti(_cp3() + Vector3.UP * 2.0, 90)
+		"end":
+			guide.visible = true
+			var rp: Vector2 = world.water_park.road_point
+			var rd: Vector2 = world.water_park.road_dir
+			car.x = rp.x
+			car.z = rp.y
+			car.heading = atan2(rd.x, rd.y)
+			car.move_heading = car.heading
+			car.speed = 0.0
+			_cam_heading = car.heading
+			_update_camera(1.0, true)
+			hud.message = "Splashtastic!"
+			hud.message_time = 3.0
+			sfx.play("victory", 0.8)
+
 ## Delivery jobs are a town game mode, like police chase.
 func _apply_delivery() -> void:
 	var on := settings.delivery_mode and not world.is_run() and world.map_id != "sea" and delivery.can_play()
@@ -848,6 +902,112 @@ func _newest_unlocked() -> String:
 		if settings.total_stars >= int(c.stars):
 			best = c.label
 	return best
+
+# ------------------------------------------------------------------ pause menu & exit
+
+## Back button in the game: everything stops, with big buttons to carry on,
+## open settings, change map or leave the game.
+func _open_pause() -> void:
+	if pause_menu != null:
+		return
+	_paused = true
+	hud.visible = false
+	sfx.play("open", 0.6)
+	pause_menu = Control.new()
+	pause_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_layer.add_child(pause_menu)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.1, 0.2, 0.6)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_menu.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.add_theme_constant_override("separation", 18)
+	pause_menu.add_child(box)
+	var title := Label.new()
+	title.text = "Paused"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 56)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_outline_color", Color(0.1, 0.1, 0.2))
+	title.add_theme_constant_override("outline_size", 10)
+	box.add_child(title)
+	for b in [["Keep playing", Color("38b000"), _close_pause], ["Settings", Color("8fd6ff"), func(): _close_pause(); _open_settings()],
+			["Change map", Color("ffd166"), func(): _close_pause(); _open_picker()], ["Exit game", Color("e5484d"), _ask_exit]]:
+		box.add_child(_big_button(b[0], b[1], b[2]))
+
+func _close_pause() -> void:
+	if pause_menu == null:
+		return
+	pause_menu.queue_free()
+	pause_menu = null
+	_paused = panel != null or picker != null
+	hud.visible = not _paused
+
+func _big_button(text: String, col: Color, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(420, 92)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 40)
+	var fc := Color.WHITE if col.get_luminance() < 0.55 else Color("223")
+	for st in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(st, fc)
+	for st in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = col.lightened(0.1) if st == "hover" else (col.darkened(0.15) if st == "pressed" else col)
+		sb.set_corner_radius_all(26)
+		b.add_theme_stylebox_override(st, sb)
+	b.pressed.connect(on_press)
+	return b
+
+var _confirm_box: Control
+
+## "Leave the game?" with a big Yes and No, so a stray tap doesn't quit.
+func _ask_exit() -> void:
+	if _confirm_box != null:
+		return
+	_confirm_box = Control.new()
+	_confirm_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_layer.add_child(_confirm_box)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.1, 0.2, 0.7)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_box.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.add_theme_constant_override("separation", 18)
+	_confirm_box.add_child(box)
+	var l := Label.new()
+	l.text = "Leave the game?"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 52)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	box.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	box.add_child(row)
+	var yes := _big_button("Yes, exit", Color("e5484d"), _quit_game)
+	yes.custom_minimum_size = Vector2(300, 92)
+	var no := _big_button("No, stay", Color("38b000"), _close_confirm)
+	no.custom_minimum_size = Vector2(300, 92)
+	row.add_child(no)
+	row.add_child(yes)
+
+func _close_confirm() -> void:
+	if _confirm_box != null:
+		_confirm_box.queue_free()
+		_confirm_box = null
+
+func _quit_game() -> void:
+	settings.save()
+	get_tree().quit()
 
 # ------------------------------------------------------------------ settings
 
@@ -945,18 +1105,30 @@ func _on_setting_changed(what: String) -> void:
 			if maths.active:
 				maths.start(Vector2(car.x, car.z))
 			sfx.play("click", 0.5)
-		"dial", "zoom", "unlock":
+		"dial", "unlock":
 			sfx.play("click", 0.5)
+		"zoom":
+			pass   # the camera follows on the next frame (the game shows above the menu)
+		"tab":
+			sfx.play("click", 0.4)
+		"exit":
+			_ask_exit()
 
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
+			# back always goes one step out: picker/menus close, and in the game
+			# it opens the pause menu (where you can leave the game)
 			if picker != null:
 				_on_map_picked(settings.map)
+			elif _confirm_box != null:
+				_close_confirm()
 			elif panel != null:
 				_close_settings()
+			elif pause_menu != null:
+				_close_pause()
 			else:
-				_open_settings()
+				_open_pause()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
 			settings.save()
 		NOTIFICATION_APPLICATION_FOCUS_OUT:

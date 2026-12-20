@@ -1,7 +1,9 @@
 class_name SettingsPanel
 extends Control
-## The settings menu behind the gear icon: pick a car and colour, police
-## chase, engine sound, dial side, volumes and zoom. Big buttons for small hands.
+## The settings menu behind the gear icon, in tabs down the left side: Car,
+## Garage, Play, World, View, Sound and Grown-ups. Big buttons for small hands.
+## On the View tab the menu shrinks to the bottom so you can see the game
+## change as you adjust the zoom and camera.
 
 signal changed(what: String)
 signal closed
@@ -11,6 +13,16 @@ var _car_buttons := {}
 var _colour_buttons: Array = []
 var _engine_buttons := {}
 var _box: VBoxContainer
+var _pages := {}             # tab name -> VBoxContainer
+var _tab_buttons := {}
+var _panel: PanelContainer
+var _dim: ColorRect
+var _scroll: ScrollContainer
+## The tab that was open last time (kept while the game runs).
+static var last_tab := "Car"
+const TABS := ["Car", "Garage", "Play", "World", "View", "Sound", "Grown-ups"]
+## Tabs that show the game above the menu while you change things.
+const PEEK_TABS := ["View"]
 var _thumbs := {}
 
 func setup(s: GameSettings, thumbs := {}) -> void:
@@ -23,7 +35,9 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	dim.color = Color(0.05, 0.1, 0.2, 0.55)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+	_dim = dim
 	var panel := PanelContainer.new()
+	_panel = panel
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.offset_left = 60; panel.offset_right = -60; panel.offset_top = 30; panel.offset_bottom = -30
 	add_child(panel)
@@ -67,16 +81,79 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	gap.custom_minimum_size = Vector2(16, 0)
 	top.add_child(gap)
 	top.add_child(close)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(scroll)
-	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 14)
-	scroll.add_child(_box)
+	var exit_b := Button.new()
+	exit_b.text = "  Exit  "
+	exit_b.add_theme_font_size_override("font_size", 34)
+	exit_b.add_theme_color_override("font_color", Color.WHITE)
+	exit_b.add_theme_stylebox_override("normal", _box_style(Color("e5484d")))
+	exit_b.add_theme_stylebox_override("hover", _box_style(Color("ee5d62")))
+	exit_b.add_theme_stylebox_override("pressed", _box_style(Color("c93a3f")))
+	exit_b.pressed.connect(func(): changed.emit("exit"))
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(12, 0)
+	top.add_child(gap2)
+	top.add_child(exit_b)
+	# tabs down the left, the chosen tab's page on the right
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 18)
+	outer.add_child(body)
+	var tab_scroll := ScrollContainer.new()
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.custom_minimum_size = Vector2(230, 0)
+	body.add_child(tab_scroll)
+	var tabs := VBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_scroll.add_child(tabs)
+	for t in TABS:
+		var tb := Button.new()
+		tb.text = t
+		tb.custom_minimum_size = Vector2(210, 74)
+		tb.add_theme_font_size_override("font_size", 30)
+		tb.pressed.connect(func(): _show_tab(t); changed.emit("tab"))
+		tabs.add_child(tb)
+		_tab_buttons[t] = tb
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_scroll)
+	var pages := VBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(pages)
+	for t in TABS:
+		var pg := VBoxContainer.new()
+		pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pg.add_theme_constant_override("separation", 14)
+		pages.add_child(pg)
+		_pages[t] = pg
 	_build()
+	_show_tab(last_tab if _pages.has(last_tab) else "Car")
 	refresh()
+
+## Shows one tab. The View tab shrinks the menu to the bottom of the screen so
+## the game shows above it.
+func _show_tab(t: String) -> void:
+	last_tab = t
+	for k in _pages:
+		(_pages[k] as Control).visible = k == t
+		var b: Button = _tab_buttons[k]
+		b.add_theme_stylebox_override("normal", _box_style(Color("3a86ff") if k == t else Color("e9f1ff")))
+		b.add_theme_color_override("font_color", Color.WHITE if k == t else Color("223"))
+	var peek := PEEK_TABS.has(t)
+	_dim.visible = not peek
+	_panel.offset_top = 30
+	_panel.anchor_top = 0.42 if peek else 0.0
+	_panel.self_modulate = Color(1, 1, 1, 0.92 if peek else 1.0)
+	_scroll.scroll_vertical = 0
+
+## True while the menu is small and the game shows above it.
+func peeking() -> bool:
+	return PEEK_TABS.has(last_tab)
+
+func _page(t: String) -> void:
+	_box = _pages[t]
 
 func _process(_dt: float) -> void:
 	var vs := get_viewport_rect().size
@@ -142,6 +219,7 @@ func _row() -> HFlowContainer:
 	return r
 
 func _build() -> void:
+	_page("Car")
 	_section("Pick your car")
 	var cars := _row()
 	for c in GameData.CARS:
@@ -169,6 +247,13 @@ func _build() -> void:
 		cols.add_child(b)
 		_colour_buttons.append(b)
 
+	_section("On the Open Sea, ride a")
+	var boats := _row()
+	for bt in GameData.BOATS:
+		var id: String = bt.id
+		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
+
+	_page("Play")
 	_section("Game")
 	var mode := _row()
 	_toggle(mode, "Free driving", func(): return not settings.police_mode and not settings.delivery_mode, func(): settings.police_mode = false; settings.delivery_mode = false; _emit("mode"))
@@ -181,12 +266,7 @@ func _build() -> void:
 	mb.pressed.connect(func(): changed.emit("map"))
 	mode.add_child(mb)
 
-	_section("On the Open Sea, ride a")
-	var boats := _row()
-	for bt in GameData.BOATS:
-		var id: String = bt.id
-		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
-
+	_page("Garage")
 	_section("Garage (spend your stars)")
 	_coins_label = Label.new()
 	_coins_label.add_theme_font_size_override("font_size", 28)
@@ -199,6 +279,7 @@ func _build() -> void:
 		gar.add_child(b)
 		_garage_buttons.append([b, item])
 
+	_page("World")
 	_section("Weather")
 	var we := _row()
 	for w in [["sunny", "Sunny"], ["rain", "Rain"], ["snow", "Snow"], ["changes", "It changes"]]:
@@ -208,6 +289,7 @@ func _build() -> void:
 	for d in [["day", "Day"], ["night", "Night"], ["changes", "Day, then night"]]:
 		_toggle(dn, d[1], func(): return settings.daytime == d[0], func(): settings.daytime = d[0]; _emit("sky"))
 
+	_page("Play")
 	_section("Fuel")
 	var fu := _row()
 	_toggle(fu, "Fuel on (fill up at stations)", func(): return settings.fuel_on, func(): settings.fuel_on = true; _emit("fuel"))
@@ -247,6 +329,7 @@ func _build() -> void:
 		tt.add_child(b)
 		_toggles.append([b, func(): return settings.maths_tables.has(n)])
 
+	_page("Sound")
 	_section("Engine sound")
 	var eng := _row()
 	for e in GameData.ENGINES:
@@ -257,16 +340,21 @@ func _build() -> void:
 		eng.add_child(b)
 		_engine_buttons[e] = b
 
+	_page("View")
+	_section("Zoom")
+	_slider("Near  /  far", inverse_lerp(0.6, 1.6, settings.zoom), func(v): settings.zoom = lerpf(0.6, 1.6, v); changed.emit("zoom"))
+
 	_section("Steering dial")
 	var side := _row()
 	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
-	_section("Map")
+	_section("Camera")
 	var view := _row()
 	_toggle(view, "Map stays still", func(): return not settings.turn_view and not settings.rider_view, func(): settings.turn_view = false; settings.rider_view = false; _emit("view"))
 	_toggle(view, "Map turns with the car", func(): return settings.turn_view and not settings.rider_view, func(): settings.turn_view = true; settings.rider_view = false; _emit("view"))
 	_toggle(view, "City Rider (low, behind the car)", func(): return settings.rider_view, func(): settings.rider_view = true; _emit("view"))
 
+	_page("Grown-ups")
 	_section("Graphics")
 	var gq := _row()
 	var auto_name: String = ["Low", "Medium", "High"][settings.auto_level]
@@ -275,14 +363,13 @@ func _build() -> void:
 	_toggle(gq, "Medium", func(): return settings.quality == 1, func(): settings.quality = 1; _emit("quality"))
 	_toggle(gq, "High (most detail)", func(): return settings.quality == 2, func(): settings.quality = 2; _emit("quality"))
 
-	_section("Sound")
+	_page("Sound")
+	_section("Volume")
 	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))
 	_slider("Effects", settings.effects_volume, func(v): settings.effects_volume = v; changed.emit("volume"))
 	_slider("Music", settings.music_volume, func(v): settings.music_volume = v; changed.emit("volume"))
 
-	_section("Zoom")
-	_slider("Near  /  far", inverse_lerp(0.6, 1.6, settings.zoom), func(v): settings.zoom = lerpf(0.6, 1.6, v); changed.emit("zoom"))
-
+	_page("Grown-ups")
 	_section("For grown-ups")
 	var par := _row()
 	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
