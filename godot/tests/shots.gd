@@ -56,6 +56,9 @@ func _init():
 		["parental_panel", null, 0.0, Vector2(0, 0), 20],
 		["parental_lock", null, 0.0, Vector2(0, 0), 20],
 		["grownups", null, 0.0, Vector2(0, 0), 20],
+		["net_menu", null, 0.0, Vector2(0, 0), 20],
+		["net_code", null, 0.0, Vector2(0, 0), 20],
+		["net_host", null, 0.0, Vector2(0, 0), 20],
 		["pause", null, 0.0, Vector2(0, 0), 20],
 		["hill", "hill", 0.0, Vector2(0, 0.0), 30],
 		["hill_drive", "hill", 0.0, Vector2(0, 1.0), 110],
@@ -304,6 +307,19 @@ func _process(_d):
 			main._open_settings()
 		if p[0] == "pause":
 			main._open_pause()
+		if p[0].begins_with("net_"):
+			main._open_net_ui()
+			if p[0] == "net_code":
+				main.net_ui.mode = "code"
+				main.net_ui._entry = "1-37"
+				main.net_ui._rebuild()
+			elif p[0] == "net_host":
+				main.net.host(main.world.title)
+				main.net.code = "1-37"
+				main.net_ui._rebuild()
+			else:
+				main.net.found["192.168.1.52"] = {"code": "1-52", "map": "Seaside", "players": 2, "seen": Time.get_ticks_msec() + 100000}
+				main.net_ui._rebuild()
 		if p[0] == "grownups":
 			SettingsPanel.last_tab = "Grown-ups"
 			main._open_settings()

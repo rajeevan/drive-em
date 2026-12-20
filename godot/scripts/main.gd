@@ -19,6 +19,11 @@ var wpark: WaterPark
 var race: RaceGame
 var parental := Parental.new()
 var parental_ui: ParentalUI
+var net: Node = null          # the "Net" autoload (playing together on Wi-Fi)
+var net_ui: NetUI
+var friends := {}             # peer id -> friend's car
+var _net_send := 0.0
+var _look_t := 0.0
 var _count_t := 0.0
 var pause_menu: Control
 var _ride_car := {}
@@ -251,6 +256,8 @@ func _on_map_picked(id: String) -> void:
 		return
 	settings.map = id
 	settings.save()
+	if net != null and net.is_client():
+		net.leave()   # a friend going to another map stops playing together
 	skip_picker = true
 	get_tree().reload_current_scene()
 
@@ -375,6 +382,7 @@ func _switch_zone_audio(z: int) -> void:
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
 	_tick_parental(delta)
+	_net_step(dt)
 	if _paused or parental_ui != null:
 		# everything stands still while a menu is open; the camera still follows
 		# the settings (zoom, view) so you can see the change
@@ -512,6 +520,213 @@ func _process(delta: float) -> void:
 	if _save_timer < 0.0:
 		_save_timer = 20.0
 		settings.save()
+
+# ------------------------------------------------------------------ playing together on Wi-Fi
+
+func _seed_used() -> int:
+	return 7 if settings.map in ["safari", "jungle", "race"] else settings.map_seed
+
+func _my_look() -> Dictionary:
+	return {"car": settings.car_id, "colour": settings.colour, "boat": settings.boat_id, "police": _police_on()}
+
+func _hook_net() -> void:
+	net = get_node_or_null("/root/Net")
+	if net == null:
+		return
+	net.welcome.connect(_on_net_welcome)
+	net.car_state.connect(_on_net_car)
+	net.car_look.connect(_on_net_look)
+	net.honk.connect(_on_net_honk)
+	net.stars.connect(func(list): extras.spawn_stars(list))
+	net.star_taken.connect(func(i): extras.take_star(i))
+	net.want_stars.connect(func(id): net.send_stars(_star_list(), id))
+	net.peer_joined.connect(_on_net_joined)
+	net.peer_left.connect(_on_net_left)
+	net.ended.connect(_on_net_ended)
+	extras.stars_spawned.connect(func():
+		if net.is_host():
+			net.send_stars(_star_list()))
+	extras.star_index_taken.connect(func(i): net.send_star_taken(i))
+	if net.is_host():
+		net.map_name = world.title
+		net.send_welcome(settings.map, _seed_used())
+		net.send_stars(_star_list())
+	elif net.is_client():
+		extras.wait_for_host = true
+		net.ask_stars()
+	if net.active():
+		net.send_look(_my_look())
+
+## Star spots with a "gone" flag: Vector3(x, z, 1 if taken).
+func _star_list() -> Array:
+	var out := []
+	for st in extras.stars:
+		out.append(Vector3(st.pos.x, st.pos.y, 1.0 if st.gone else 0.0))
+	return out
+
+func _on_net_joined(id: int) -> void:
+	net.send_look(_my_look(), id)
+	if net.is_host():
+		net.send_welcome(settings.map, _seed_used(), id)
+		net.send_stars(_star_list(), id)
+		hud.message = "A friend joined!"
+		hud.message_time = 2.5
+		sfx.play("levelup", 0.7)
+	elif id == 1:
+		extras.wait_for_host = true
+
+func _on_net_left(id: int) -> void:
+	if friends.has(id):
+		friends[id].visual.queue_free()
+		friends.erase(id)
+		hud.message = "A friend left"
+		hud.message_time = 2.0
+
+func _on_net_ended(why: String) -> void:
+	for id in friends.keys():
+		friends[id].visual.queue_free()
+	friends.clear()
+	extras.wait_for_host = false
+	if extras.stars.is_empty() and world.map_id != "race":
+		extras.spawn_stars()
+	if why == "host_left":
+		hud.message = "The host stopped playing together"
+		hud.message_time = 3.0
+
+## The host's map: go there (reloading if it's a different one).
+func _on_net_welcome(map: String, seed_value: int) -> void:
+	var same := map == settings.map and (map in ["safari", "jungle", "race"] or seed_value == settings.map_seed)
+	if not same:
+		settings.map = map
+		settings.map_seed = seed_value
+		settings.save()
+		skip_picker = true
+		get_tree().reload_current_scene.call_deferred()
+		return
+	if picker != null:
+		_on_map_picked(settings.map)
+	hud.message = "Playing together!"
+	hud.message_time = 2.5
+	sfx.play("levelup", 0.7)
+	net.ask_stars()
+
+func _friend(id: int) -> Dictionary:
+	if friends.has(id):
+		return friends[id]
+	var v := CarVisual.new()
+	add_child(v)
+	var f := {"visual": v, "phys": CarPhysics.new(), "xf": Transform3D.IDENTITY, "cur": Transform3D.IDENTITY,
+		"vel": Vector3.ZERO, "speed": 0.0, "t": 0.0, "look": {}, "fresh": true}
+	var lbl := Label3D.new()
+	lbl.text = "Friend %d" % (friends.size() + 1)
+	lbl.font_size = 72
+	lbl.outline_size = 16
+	lbl.pixel_size = 0.012
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.modulate = [Color("3a86ff"), Color("8ac926"), Color("ff006e")][friends.size() % 3]
+	lbl.outline_modulate = Color(1, 1, 1)
+	add_child(lbl)
+	f.label = lbl
+	friends[id] = f
+	_build_friend(f, {"car": "sedan", "colour": 4, "boat": "jetski", "police": false})
+	return f
+
+func _build_friend(f: Dictionary, look: Dictionary) -> void:
+	f.look = look
+	var entry := GameData.car_by_id(str(look.get("car", "sedan")))
+	if world.map_id == "sea":
+		entry = GameData.boat_by_id(str(look.get("boat", "jetski")))
+	(f.visual as CarVisual).build(entry, int(look.get("colour", 4)), bool(look.get("police", false)) and world.map_id != "sea")
+
+func _on_net_car(id: int, xf: Transform3D, vel: Vector3, speed: float) -> void:
+	var f := _friend(id)
+	f.xf = xf
+	f.vel = vel
+	f.speed = speed
+	f.t = 0.0
+	if f.fresh:
+		f.fresh = false
+		f.cur = xf
+
+func _on_net_look(id: int, look: Dictionary) -> void:
+	var f := _friend(id)
+	if look != f.look:
+		_build_friend(f, look)
+
+func _on_net_honk(id: int, kind: String) -> void:
+	if not friends.has(id):
+		return
+	var p: Vector3 = friends[id].cur.origin
+	var d := p.distance_to(Vector3(car.x, p.y, car.z))
+	sfx.play(kind, clampf(1.2 - d / 80.0, 0.25, 1.0), randf_range(0.95, 1.08))
+	effects.sparkle(p + Vector3.UP * 2.0)
+
+func _net_step(dt: float) -> void:
+	if net == null:
+		_hook_net()
+		if net == null:
+			return
+	if not net.active():
+		return
+	_net_send -= dt
+	if _net_send <= 0.0:
+		_net_send = 1.0 / 15.0
+		var xf: Transform3D = visual.pivot.global_transform.orthonormalized() if visual.pivot != null else visual.global_transform
+		var vel := Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed
+		if race != null:
+			vel = (race.track.sample(race.player().s)[1] as Vector3) * float(race.player().v)
+		net.send_car(xf, vel, car.speed)
+	_look_t -= dt
+	if _look_t <= 0.0:
+		_look_t = 5.0
+		net.send_look(_my_look())
+	var spots := []
+	for id in friends:
+		var f: Dictionary = friends[id]
+		f.t += dt
+		var target: Transform3D = f.xf
+		target.origin += f.vel * minf(f.t, 0.3)
+		var cur: Transform3D = f.cur
+		var k := minf(1.0, dt * 10.0)
+		cur.origin = cur.origin.lerp(target.origin, k)
+		cur.basis = Basis(cur.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), k))
+		f.cur = cur
+		var ph: CarPhysics = f.phys
+		ph.rail = true
+		ph.rail_xform = cur
+		ph.speed = f.speed
+		ph.wheel_spin += f.speed * dt / 0.45
+		(f.visual as CarVisual).update_visual(ph, dt)
+		(f.label as Label3D).position = cur.origin + Vector3.UP * 3.4
+		spots.append(Vector2(cur.origin.x, cur.origin.z))
+		# friends' cars are solid: a soft push apart (not on the race track)
+		if race == null and not park.riding and not wpark.riding:
+			var d := Vector2(car.x - cur.origin.x, car.z - cur.origin.z)
+			var dl := d.length()
+			if dl < 2.8 and dl > 0.01 and absf(cur.origin.y - car.hop) < 2.0:
+				car.x += d.x / dl * (2.8 - dl) * 0.5
+				car.z += d.y / dl * (2.8 - dl) * 0.5
+	hud.friend_spots = spots
+
+func _open_net_ui() -> void:
+	if net_ui != null:
+		return
+	if net == null:
+		_hook_net()
+	if net == null:
+		return
+	net_ui = NetUI.new()
+	ui_layer.add_child(net_ui)
+	net_ui.setup(net, world.title)
+	net_ui.closed.connect(_close_net_ui)
+
+func _close_net_ui() -> void:
+	if net_ui == null:
+		return
+	net_ui.queue_free()
+	net_ui = null
+	sfx.play("close", 0.6)
 
 # ------------------------------------------------------------------ parental play-time limit
 
@@ -793,10 +1008,13 @@ func _update_guide(dt: float) -> void:
 # ------------------------------------------------------------------ events
 
 func _on_horn() -> void:
+	var kind := "horn_beep"
 	if _police_on():
 		sfx.play("horn_beep")
 	else:
-		sfx.horn()
+		kind = sfx.horn()
+	if net != null:
+		net.send_honk(kind)
 	extras.honk(car.x, car.z)
 
 func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
@@ -1202,6 +1420,9 @@ func _on_setting_changed(what: String) -> void:
 		"parental":
 			sfx.play("click", 0.6)
 			_open_parental("panel")
+		"net":
+			sfx.play("click", 0.6)
+			_open_net_ui()
 		"car", "colour":
 			if settings.police_mode:
 				_set_police(false)
@@ -1228,6 +1449,8 @@ func _on_setting_changed(what: String) -> void:
 		"newmap":
 			# a fresh random layout: same map, new roads, houses and hills
 			sfx.play("wheee", 0.7)
+			if net != null and net.is_client():
+				net.leave()   # a friend's own new town: stop playing together
 			settings.map_seed = randi_range(100, 999999)
 			settings.save()
 			skip_picker = true
@@ -1285,7 +1508,9 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			# back always goes one step out: picker/menus close, and in the game
 			# it opens the pause menu (where you can leave the game)
-			if parental_ui != null:
+			if net_ui != null and parental_ui == null:
+				_close_net_ui()
+			elif parental_ui != null:
 				if parental_ui.mode == "panel":
 					_close_parental()
 				elif parental_ui.mode != "lock":

@@ -5,6 +5,8 @@ extends Node3D
 ## farm and safari park, and the cheeky car in police-chase mode.
 
 signal fun(kind: String, pos: Vector3, data: Variant)
+signal star_index_taken(i: int)   # for playing together: tell friends which star went
+signal stars_spawned               # a fresh set of stars is out
 
 const STAR_COUNT := 30
 const BOOST_TIME := 3.0
@@ -71,13 +73,24 @@ func _mat(c: Color, emission := 0.0, rough := 0.5) -> StandardMaterial3D:
 		m.emission_energy_multiplier = emission
 	return m
 
-func spawn_stars() -> void:
+## Playing together as a friend (not the host): the host puts the stars out.
+var wait_for_host := false
+
+func spawn_stars(spots: Array = []) -> void:
 	for s in stars:
 		s.node.queue_free()
 	stars.clear()
 	var taken := []
-	for i in STAR_COUNT:
-		var p := world.random_star_spot(taken)
+	for i in (spots.size() if not spots.is_empty() else STAR_COUNT):
+		var gone := false
+		var p: Vector2
+		if spots.is_empty():
+			p = world.random_star_spot(taken)
+		elif spots[i] is Vector3:
+			p = Vector2(spots[i].x, spots[i].y)
+			gone = spots[i].z > 0.5
+		else:
+			p = spots[i]
 		taken.append(p)
 		var holder := Node3D.new()
 		holder.position = Vector3(p.x, world.ground_y(p.x, p.y), p.y)
@@ -93,7 +106,23 @@ func spawn_stars() -> void:
 		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		st.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		holder.add_child(st)
-		stars.append({"node": holder, "star": st, "pos": p, "gone": false, "phase": rng.randf() * TAU})
+		stars.append({"node": holder, "star": st, "pos": p, "gone": gone, "phase": rng.randf() * TAU})
+		holder.visible = not gone
+	stars_spawned.emit()
+
+## Where every star is (taken or not), to send to friends.
+func all_star_spots() -> Array:
+	var out := []
+	for s in stars:
+		out.append(s.pos)
+	return out
+
+## A friend took this star: it goes, without a reward here.
+func take_star(i: int) -> void:
+	if i >= 0 and i < stars.size() and not stars[i].gone:
+		stars[i].gone = true
+		stars[i].node.visible = false
+		effects.sparkle(Vector3(stars[i].pos.x, 0, stars[i].pos.y))
 
 ## Maths mode hides the stars (the answers float on the map instead).
 func set_stars_on(on: bool) -> void:
@@ -471,7 +500,8 @@ func update(dt: float, car: CarPhysics) -> void:
 		fun.emit("zone", Vector3(cx, 0, cz), z)
 
 	# stars
-	for s in stars:
+	for si in stars.size():
+		var s: Dictionary = stars[si]
 		if s.gone or not stars_on:
 			continue
 		var st: Sprite3D = s.star
@@ -492,9 +522,15 @@ func update(dt: float, car: CarPhysics) -> void:
 			s.node.visible = false
 			effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
 			fun.emit("star", Vector3(s.pos.x, 0, s.pos.y), stars_left())
-	if stars_on and stars_left() == 0:
+			star_index_taken.emit(si)
+	if stars_on and stars_left() == 0 and not stars.is_empty():
 		fun.emit("all_stars", Vector3(cx, 0, cz), null)
-		spawn_stars()
+		if wait_for_host:
+			for s in stars:
+				s.node.queue_free()
+			stars.clear()
+		else:
+			spawn_stars()
 
 	# boosters
 	for i in world.boosters.size():

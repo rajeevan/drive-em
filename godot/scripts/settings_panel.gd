@@ -254,6 +254,9 @@ func _build() -> void:
 		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
 
 	_page("Play")
+	_section("Play together (same Wi-Fi)")
+	var pt := _row()
+	_toggle(pt, "Play together with friends", func(): return false, func(): changed.emit("net"))
 	_section("Game")
 	var mode := _row()
 	_toggle(mode, "Free driving", func(): return not settings.police_mode and not settings.delivery_mode, func(): settings.police_mode = false; settings.delivery_mode = false; _emit("mode"))

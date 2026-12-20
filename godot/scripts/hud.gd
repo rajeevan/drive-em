@@ -65,6 +65,7 @@ var race_place := 1
 var race_count := ""        # "3", "2", "1", "GO!" during the countdown
 var boost_charge := 1.0
 var racer_spots: Array = []  # [Vector2, Color]
+var friend_spots: Array = []  # friends playing together (Vector2)
 var _boost_down := 0.0
 ## City Rider in the rain: wipers sweep raindrops off the screen.
 var wipers := false
@@ -620,6 +621,9 @@ func _draw_map(s: float) -> void:
 		draw_circle(to_map.call(p), 5 * s, Color(1, 1, 1, blink))
 	if answer_hint != null:
 		draw_circle(to_map.call(answer_hint), 7 * s, Color(0.4, 0.9, 0.4, blink))
+	for p in friend_spots:
+		draw_circle(to_map.call(p), 7 * s, Color("3a86ff"))
+		draw_arc(to_map.call(p), 7 * s, 0, TAU, 16, Color.WHITE, 2 * s)
 	if robber_pos != null:
 		draw_circle(to_map.call(robber_pos), 7 * s, Color(1, 0.2, 0.2, blink))
 		draw_arc(to_map.call(robber_pos), 7 * s, 0, TAU, 16, Color.WHITE, 2 * s)
