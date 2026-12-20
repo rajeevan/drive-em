@@ -61,6 +61,7 @@ var riding := false
 var race := false
 var race_lap := 1
 var race_laps := 3
+var underwater := false   # race: driving through the sea tube
 var race_place := 1
 var race_count := ""        # "3", "2", "1", "GO!" during the countdown
 var boost_charge := 1.0
@@ -285,6 +286,8 @@ func _draw() -> void:
 		return
 	if wipers:
 		_draw_wipers(s)
+	if underwater:
+		_draw_underwater()
 	_draw_dial(s)
 	_draw_horn(s)
 	if police:
@@ -634,3 +637,15 @@ func _draw_map(s: float) -> void:
 	var pts := PackedVector2Array([cp + f * 12 * s, cp - f * 8 * s + side * 8 * s, cp - f * 4 * s, cp - f * 8 * s - side * 8 * s])
 	draw_colored_polygon(pts, Color(1, 0.2, 0.3))
 	draw_polyline(pts + PackedVector2Array([pts[0]]), Color.WHITE, 2 * s)
+
+
+## A blue sea tint with bubbles rising, while racing through the sea tube.
+func _draw_underwater() -> void:
+	var sz := get_viewport_rect().size
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.05, 0.35, 0.7, 0.22))
+	var t := Time.get_ticks_msec() / 1000.0
+	for i in 26:
+		var x := fposmod(i * 157.3 + sin(t * 1.3 + i) * 18.0, sz.x)
+		var y := sz.y - fposmod(t * (80.0 + (i % 5) * 30.0) + i * 97.0, sz.y + 60.0)
+		var r := 4.0 + (i % 4) * 3.0
+		draw_arc(Vector2(x, y), r, 0, TAU, 14, Color(1, 1, 1, 0.55), 2.0)

@@ -11,27 +11,42 @@ const CARDS := [
 	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
 	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],
-	["race", "Race Track", "Loops, jumps, boost!", Color("ff7a1a")],
+	["race", "Race Track", "Animal karts, 4 tracks!", Color("ff7a1a")],
 ]
 const BOAT_CARDS := [
 	["jetski", "Jet ski", "Small, quick and splashy", Color("3a86ff")],
 	["boat", "Speed boat", "Big, fast and fun", Color("2a9d8f")],
 ]
 
+const TRACK_CARDS := [
+	["park", "Toy Park", "Figure 8, bridge, under the sea", Color("ff7a1a")],
+	["city", "Sky City", "Race high between skyscrapers", Color("5c677d")],
+	["moon", "Moon", "Giant floaty jumps", Color("8d8f99")],
+	["space", "Space", "Loops among the planets", Color("5b2a86")],
+]
+
 ## Set when the Open Sea was picked: which boat to ride.
 var boat := ""
+## Set when the Race Track was picked: which track and which animal drives.
+var race_track := ""
+var kart := ""
+## Open straight at "track" (the results card's "Other track").
+var start_mode := ""
 
 var current := "town"
+var current_track := "park"
+var current_kart := "dog"
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_build()
+	_build(start_mode)
 
 func _process(_d: float) -> void:
 	size = get_viewport_rect().size
 	position = Vector2.ZERO
 
-func _build(choose_boat := false) -> void:
+func _build(mode := "") -> void:
+	var choose_boat := mode == "boat"
 	for c in get_children():
 		c.queue_free()
 	var bg := ColorRect.new()
@@ -44,7 +59,7 @@ func _build(choose_boat := false) -> void:
 	box.add_theme_constant_override("separation", 22)
 	add_child(box)
 	var title := Label.new()
-	title.text = "Jet ski or speed boat?" if choose_boat else "Where shall we drive?"
+	title.text = {"boat": "Jet ski or speed boat?", "track": "Which race track?", "driver": "Who's driving?"}.get(mode, "Where shall we drive?")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color.WHITE)
@@ -58,19 +73,32 @@ func _build(choose_boat := false) -> void:
 		row.add_theme_constant_override("separation", 24)
 		box.add_child(row)
 		rows.append(row)
-	var cards: Array = BOAT_CARDS if choose_boat else CARDS
+	var cards: Array = CARDS
+	var cur := {"track": current_track, "driver": current_kart}.get(mode, current) as String
+	if choose_boat:
+		cards = BOAT_CARDS
+	elif mode == "track":
+		cards = TRACK_CARDS
+	elif mode == "driver":
+		cards = []
+		for a in KartModel.ANIMALS:
+			cards.append([a[0], a[1], "", KartModel.KART_COLOURS[KartModel.animal_index(a[0])]])
 	for ci in cards.size():
 		var c: Array = cards[ci]
 		var per_row := ceili(cards.size() / 2.0)
 		var row: HBoxContainer = rows[0 if ci < per_row else 1]
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(290 if per_row <= 3 else 268, 285)
+		if mode == "driver":
+			b.custom_minimum_size = Vector2(176, 210)
+		elif mode == "track":
+			b.custom_minimum_size = Vector2(340, 300)
 		b.focus_mode = Control.FOCUS_NONE
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = c[3]
 		sb.set_corner_radius_all(28)
-		sb.border_color = Color.WHITE if c[0] == current else Color(1, 1, 1, 0.35)
-		sb.set_border_width_all(8 if c[0] == current else 4)
+		sb.border_color = Color.WHITE if c[0] == cur else Color(1, 1, 1, 0.35)
+		sb.set_border_width_all(8 if c[0] == cur else 4)
 		b.add_theme_stylebox_override("normal", sb)
 		b.add_theme_stylebox_override("hover", sb)
 		b.add_theme_stylebox_override("focus", sb)
@@ -85,6 +113,10 @@ func _build(choose_boat := false) -> void:
 		b.add_child(inner)
 		var pic := TextureRect.new()
 		var path := "res://assets/previews/%s.png" % c[0]
+		if mode == "track":
+			path = "res://assets/previews/race_%s.png" % c[0]
+		elif mode == "driver":
+			path = "res://assets/previews/kart_%s.png" % c[0]
 		if choose_boat:
 			b.custom_minimum_size = Vector2(380, 330)
 		if ResourceLoader.exists(path):
@@ -92,9 +124,15 @@ func _build(choose_boat := false) -> void:
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		pic.custom_minimum_size = Vector2(258 if cards.size() <= 6 else 236, 165)
+		if mode == "driver":
+			pic.custom_minimum_size = Vector2(144, 130)
+		elif mode == "track":
+			pic.custom_minimum_size = Vector2(308, 175)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(pic)
-		for t in [[c[1], 34], [c[2], 19]]:
+		for t in [[c[1], 30 if mode == "driver" else 34], [c[2], 19]]:
+			if t[0] == "":
+				continue
 			var l := Label.new()
 			l.text = t[0]
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -107,8 +145,14 @@ func _build(choose_boat := false) -> void:
 		var id: String = c[0]
 		if choose_boat:
 			b.pressed.connect(func(): boat = id; picked.emit("sea"))
+		elif mode == "track":
+			b.pressed.connect(func(): race_track = id; _build.call_deferred("driver"))
+		elif mode == "driver":
+			b.pressed.connect(func(): kart = id; picked.emit("race"))
 		elif id == "sea":
-			b.pressed.connect(func(): _build.call_deferred(true))
+			b.pressed.connect(func(): _build.call_deferred("boat"))
+		elif id == "race":
+			b.pressed.connect(func(): _build.call_deferred("track"))
 		else:
 			b.pressed.connect(func(): picked.emit(id))
 		row.add_child(b)

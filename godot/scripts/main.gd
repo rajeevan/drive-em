@@ -85,6 +85,10 @@ func _ready() -> void:
 	parental.load_state()
 	if force_map != "":
 		settings.map = force_map
+	if OS.get_environment("TRACK") != "" and OS.is_debug_build():
+		settings.race_track = OS.get_environment("TRACK")   # tests and screenshots only
+	if OS.get_environment("KART") != "" and OS.is_debug_build():
+		settings.kart_animal = OS.get_environment("KART")
 	if force_quality > -2:
 		settings.quality = force_quality
 	if force_seed >= 0:
@@ -94,7 +98,7 @@ func _ready() -> void:
 	world.quality = settings.effective_quality()
 	add_child(world)
 	# open worlds use the layout number ("New town" changes it); run tracks stay as they are
-	world.generate(7 if settings.map in ["safari", "jungle"] else settings.map_seed, settings.map)
+	world.generate(7 if settings.map in ["safari", "jungle"] else settings.map_seed, settings.map, settings.race_track)
 	effects = Effects.new()
 	add_child(effects)
 	extras = Extras.new()
@@ -134,7 +138,7 @@ func _ready() -> void:
 	if world.map_id == "race":
 		race = RaceGame.new()
 		add_child(race)
-		race.setup(world, effects, car)
+		race.setup(world, effects, car, settings.kart_animal, _kart_colour())
 		race.event.connect(_on_race)
 		fuel.enabled = false
 	if car.water:
@@ -228,12 +232,15 @@ func _police_on() -> bool:
 
 # ------------------------------------------------------------------ map picker
 
-func _open_picker() -> void:
+func _open_picker(mode := "") -> void:
 	if picker != null:
 		return
 	_paused = true
 	picker = MapPicker.new()
 	picker.current = settings.map
+	picker.current_track = settings.race_track
+	picker.current_kart = settings.kart_animal
+	picker.start_mode = mode
 	ui_layer.add_child(picker)
 	picker.picked.connect(_on_map_picked)
 	hud.visible = false
@@ -246,7 +253,21 @@ func _on_map_picked(id: String) -> void:
 		if id == settings.map:
 			_build_car()
 			engine.set_kind(settings.engine_for_car())
+	if id == "race" and picker.race_track != "" and (picker.race_track != settings.race_track or picker.kart != settings.kart_animal):
+		# another track or driver: build the race again
+		settings.race_track = picker.race_track
+		settings.kart_animal = picker.kart
+		settings.map = id
+		settings.save()
+		if net != null and net.is_client():
+			net.leave()
+		skip_picker = true
+		get_tree().reload_current_scene()
+		return
 	if id == settings.map:
+		if race != null and race.state == "done":
+			race.reset_race()
+			camera.global_transform = race.camera_xform(0.0, settings.zoom, true)
 		picker.queue_free()
 		picker = null
 		_paused = false
@@ -275,11 +296,16 @@ func apply_graphics() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = [40.0, 60.0, 110.0][q]
 	environment.glow_enabled = q == 2
-	environment.background_mode = Environment.BG_SKY if q == 2 else Environment.BG_COLOR
+	environment.background_mode = Environment.BG_SKY if q == 2 or (sky != null and sky.space) else Environment.BG_COLOR
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.fog_depth_begin = world.view_range() * 0.55
 	environment.fog_depth_end = world.view_range() * 0.95
 	camera.far = world.view_range() + 60.0
+	if world.map_id == "race":
+		# race tracks are long and high up: see further, fog starts later
+		environment.fog_depth_begin = world.view_range() * 0.9
+		environment.fog_depth_end = world.view_range() * 1.6
+		camera.far = world.view_range() * 1.6 + 60.0
 
 func _setup_environment() -> void:
 	# a soft, matte, slightly muted look: gentle sky, warm sun, filmic tone mapping,
@@ -323,12 +349,17 @@ func _setup_environment() -> void:
 func _cp3() -> Vector3:
 	return Vector3(car.x, 0.0, car.z)
 
+func _kart_colour() -> Color:
+	return KartModel.KART_COLOURS[KartModel.animal_index(settings.kart_animal)]
+
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
 	if world.map_id == "sea":
 		entry = GameData.boat_by_id(settings.boat_id)
+	if world.map_id == "race":
+		entry = {"kart": settings.kart_animal, "kart_colour": _kart_colour(), "number": 1}
 	visual.build(entry, settings.colour, _police_on())
-	if not _police_on() and world.map_id != "sea":
+	if not _police_on() and world.map_id != "sea" and world.map_id != "race":
 		visual.add_garage(settings.garage_on.filter(func(id): return settings.garage_owned.has(id)))
 	visual.lights_on = false
 	if hud != null:
@@ -527,7 +558,7 @@ func _seed_used() -> int:
 	return 7 if settings.map in ["safari", "jungle", "race"] else settings.map_seed
 
 func _my_look() -> Dictionary:
-	return {"car": settings.car_id, "colour": settings.colour, "boat": settings.boat_id, "police": _police_on()}
+	return {"car": settings.car_id, "colour": settings.colour, "boat": settings.boat_id, "police": _police_on(), "kart": settings.kart_animal}
 
 func _hook_net() -> void:
 	net = get_node_or_null("/root/Net")
@@ -549,7 +580,7 @@ func _hook_net() -> void:
 	extras.star_index_taken.connect(func(i): net.send_star_taken(i))
 	if net.is_host():
 		net.map_name = world.title
-		net.send_welcome(settings.map, _seed_used())
+		net.send_welcome(_net_map(), _seed_used())
 		net.send_stars(_star_list())
 	elif net.is_client():
 		extras.wait_for_host = true
@@ -567,7 +598,7 @@ func _star_list() -> Array:
 func _on_net_joined(id: int) -> void:
 	net.send_look(_my_look(), id)
 	if net.is_host():
-		net.send_welcome(settings.map, _seed_used(), id)
+		net.send_welcome(_net_map(), _seed_used(), id)
 		net.send_stars(_star_list(), id)
 		hud.message = "A friend joined!"
 		hud.message_time = 2.5
@@ -594,9 +625,18 @@ func _on_net_ended(why: String) -> void:
 		hud.message_time = 3.0
 
 ## The host's map: go there (reloading if it's a different one).
-func _on_net_welcome(map: String, seed_value: int) -> void:
+## The map name sent to friends: the race track goes with it ("race/moon").
+func _net_map() -> String:
+	return "race/" + settings.race_track if settings.map == "race" else settings.map
+
+func _on_net_welcome(map_full: String, seed_value: int) -> void:
+	var map := map_full.get_slice("/", 0)
+	var track := map_full.get_slice("/", 1) if map_full.contains("/") else settings.race_track
 	var same := map == settings.map and (map in ["safari", "jungle", "race"] or seed_value == settings.map_seed)
+	if map == "race" and track != settings.race_track:
+		same = false
 	if not same:
+		settings.race_track = track
 		settings.map = map
 		settings.map_seed = seed_value
 		settings.save()
@@ -637,6 +677,9 @@ func _build_friend(f: Dictionary, look: Dictionary) -> void:
 	var entry := GameData.car_by_id(str(look.get("car", "sedan")))
 	if world.map_id == "sea":
 		entry = GameData.boat_by_id(str(look.get("boat", "jetski")))
+	if world.map_id == "race":
+		var animal := str(look.get("kart", "dog"))
+		entry = {"kart": animal, "kart_colour": KartModel.KART_COLOURS[KartModel.animal_index(animal)], "number": 5}
 	(f.visual as CarVisual).build(entry, int(look.get("colour", 4)), bool(look.get("police", false)) and world.map_id != "sea")
 
 func _on_net_car(id: int, xf: Transform3D, vel: Vector3, speed: float) -> void:
@@ -778,7 +821,7 @@ func _race_step(dt: float, delta: float) -> void:
 	if test_input != null:
 		steer = test_input.x
 		throttle = test_input.y
-	race.update(dt, steer, throttle)
+	race.update(dt * race.slowmo, steer, throttle)
 	var me := race.player()
 	camera.global_transform = race.camera_xform(dt, settings.zoom)
 	var fast := clampf(me.v / RaceGame.TOP, 0.0, 1.5)
@@ -803,11 +846,16 @@ func _race_step(dt: float, delta: float) -> void:
 	hud.car_heading = car.heading
 	hud.star_spots = []
 	hud.race_lap = race.lap_of_player()
-	hud.race_laps = RaceGame.LAPS
+	hud.race_laps = race.laps
+	hud.underwater = race.in_water()
 	hud.race_place = race.place_of_player()
 	hud.boost_charge = race.boost_charge
 	hud.racer_spots = race.map_spots()
 	hud.fuel = -1.0
+	if _results_t > 0.0:
+		_results_t -= dt
+		if _results_t <= 0.0:
+			_open_results()
 	_watch_speed(delta)
 	_save_timer -= dt
 	if _save_timer < 0.0:
@@ -830,7 +878,7 @@ func _on_race(kind: String, data: Variant) -> void:
 				sfx.play("boost", 0.7)
 		"lap":
 			var n: int = data
-			hud.message = "Last lap!" if n == RaceGame.LAPS else "Lap %d!" % n
+			hud.message = "Last lap!" if n == race.laps else "Lap %d!" % n
 			hud.message_time = 2.0
 			sfx.play("ding", 0.8, 1.3)
 		"boost":
@@ -841,7 +889,24 @@ func _on_race(kind: String, data: Variant) -> void:
 			sfx.play("whoosh", 0.5, 1.2)
 		"jump":
 			sfx.play("wheee", 0.9, randf_range(0.95, 1.1))
-			effects.confetti(visual.global_position, 60)
+			effects.confetti(visual.global_position, 90)
+			hud.message = ["WHEEE!", "Big air!", "Fly, fly!"][randi() % 3]
+			hud.message_time = 1.4
+		"spiral":
+			hud.message = "Up the spiral!"
+			hud.message_time = 1.8
+			sfx.play("ding", 0.6, 1.4)
+		"drop":
+			sfx.play("wheee", 1.0, 0.9)
+			hud.message = "Big drop!"
+			hud.message_time = 1.6
+		"water":
+			if data:
+				sfx.play("splash", 0.8)
+				hud.message = "Under the sea!"
+				hud.message_time = 1.8
+			else:
+				sfx.play("splash", 0.5, 1.3)
 		"land":
 			sfx.play("land", 0.8)
 		"loop":
@@ -857,13 +922,12 @@ func _on_race(kind: String, data: Variant) -> void:
 			var prize: int = RACE_PRIZE[clampi(place - 1, 0, 3)]
 			settings.total_stars += prize
 			hud.message = "You came %s! +%d stars" % [Hud.PLACES[clampi(place - 1, 0, 3)], prize]
-			hud.message_time = 5.0
+			hud.message_time = 2.5
 			sfx.play("victory")
 			effects.confetti(visual.global_position, 200 if place == 1 else 120)
 			settings.save()
-		"again":
-			hud.message = "Here we go again!"
-			hud.message_time = 2.0
+			_results_t = 2.2
+			_results_prize = prize
 
 ## Point-to-drive: turn towards where the finger points on the screen and drive.
 ## If the car is pushing against something and not moving, it backs up a little by itself.
@@ -1517,6 +1581,8 @@ func _notification(what: int) -> void:
 					parental_ui._on_key("back")
 			elif picker != null:
 				_on_map_picked(settings.map)
+			elif results_box != null:
+				_results_choice("again")
 			elif _confirm_box != null:
 				_close_confirm()
 			elif panel != null:
@@ -1582,3 +1648,41 @@ func _make_thumbnails() -> void:
 	_thumbs_busy = false
 	if panel != null:
 		panel.refresh_thumbs(thumbs)
+
+
+# ------------------------------------------------------------------ race results
+
+var results_box: Control
+var _results_t := 0.0
+var _results_prize := 0
+
+## Everyone's place after the last lap, with "Race again", "Other track" and "Choose map".
+func _open_results() -> void:
+	if results_box != null or race == null:
+		return
+	var box := RaceResults.new()
+	box.setup(race.results(), _results_prize, race.track.cfg.title)
+	box.chosen.connect(_results_choice)
+	ui_layer.add_child(box)
+	results_box = box
+	hud.visible = false
+
+func _close_results() -> void:
+	if results_box != null:
+		results_box.queue_free()
+		results_box = null
+	hud.visible = true
+
+func _results_choice(what: String) -> void:
+	sfx.play("click", 0.7)
+	match what:
+		"again":
+			_close_results()
+			race.reset_race()
+			camera.global_transform = race.camera_xform(0.0, settings.zoom, true)
+		"track":
+			_close_results()
+			_open_picker("track")
+		"map":
+			_close_results()
+			_open_picker()

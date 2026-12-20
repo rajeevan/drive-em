@@ -57,6 +57,22 @@ void fragment() {
 		float st = step(0.5, fract((p.x + p.y) / 16.0));
 		float nn = noise(p * 0.15) * 0.08 + noise(p * 1.3) * 0.04;
 		c = mix(vec3(0.47, 0.70, 0.40), vec3(0.53, 0.76, 0.44), st) * (0.95 + nn);
+	} else if (map_mode == 4) {
+		// city: paving slabs
+		vec2 t = fract(p / 6.0);
+		float joint = step(0.96, max(t.x, t.y));
+		float nn = noise(p * 0.2) * 0.08 + noise(p * 1.7) * 0.04;
+		c = vec3(0.62, 0.63, 0.66) * (0.92 + nn) * (1.0 - joint * 0.18);
+	} else if (map_mode == 5) {
+		// the moon: grey dust with little craters
+		float nn = noise(p * 0.03) * 0.25 + noise(p * 0.2) * 0.1 + noise(p * 1.5) * 0.05;
+		vec2 cp = p / 23.0;
+		vec2 ci = floor(cp);
+		vec2 cf = fract(cp) - 0.5 - (vec2(hash(ci), hash(ci + 3.1)) - 0.5) * 0.5;
+		float cr = 0.12 + 0.2 * hash(ci + 7.7);
+		float d = length(cf);
+		float crater = smoothstep(cr, cr * 0.7, d) * 0.22 - smoothstep(cr * 1.25, cr, d) * smoothstep(cr * 0.9, cr * 1.1, d) * 0.12;
+		c = vec3(0.6, 0.6, 0.62) * (0.8 + nn - crater);
 	} else if (map_mode == 1) {
 		float sand = smoothstep(150.0, 235.0, p.x + noise(p * 0.05) * 20.0);
 		vec3 grass = vec3(0.50, 0.68, 0.44);

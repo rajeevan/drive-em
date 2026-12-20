@@ -91,6 +91,7 @@ var run_loop := PackedVector2Array()
 var run_branches: Array = []     # {pts, from, to, kind}
 var run_zone := GameData.Zone.SAFARI
 var race_track: RaceTrack = null   # the toy race track map
+var race_track_id := "park"        # which race track (its ground and sky)
 var _segs: Array = []
 var _seg_grid := {}
 var _aabb_cache := {}
@@ -102,7 +103,7 @@ const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Du
 var _parts_cache := {}
 var _scene_cache := {}
 
-func generate(seed_value := 7, which := "town") -> void:
+func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	rng.seed = seed_value
 	map_id = which if MAPS.has(which) else "town"
 	title = MAP_TITLES[map_id]
@@ -116,8 +117,9 @@ func generate(seed_value := 7, which := "town") -> void:
 		return
 	if map_id == "race":
 		run_zone = GameData.Zone.TOWN
+		race_track_id = track_id if RaceTrack.TRACKS.has(track_id) else "park"
 		_build_ground()
-		RaceTrack.new().build(self)
+		RaceTrack.new().build(self, track_id)
 		_finish()
 		return
 	# everything is laid out on a square grid first, then bent (see warp())
@@ -296,13 +298,21 @@ func _build_ground() -> void:
 	g.mesh = pm
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
-	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2, "race": 3}.get(map_id, 0))
+	var mode: int = {"seaside": 1, "dunes": 2, "race": 3}.get(map_id, 0)
+	if map_id == "race":
+		mode = {"park": 3, "city": 4, "moon": 5, "space": 3}[race_track_id]
+	mat.set_shader_parameter("map_mode", mode)
 	mat.set_shader_parameter("warp_a", WARP_A if warp_on else 0.0)
 	mat.set_shader_parameter("warp_ph", Vector4(_wp[0], _wp[1], _wp[2], _wp[3]))
 	mat.set_shader_parameter("warp_k", Vector2(_wp[4], _wp[5]))
 	g.material_override = mat
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if map_id == "race" and race_track_id == "space":
+		g.free()   # out in space there is no ground at all
+		return
 	add_child(g)
+	if map_id == "race" and race_track_id != "park":
+		return     # no grassy hills or fence in the city, on the moon
 
 	# rolling hills beyond the fence (visual only; the edge itself is a soft wall)
 	var hill_cols := [Color("6f9a72"), Color("5e8a7a"), Color("86a87e"), Color("74965a")]

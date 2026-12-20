@@ -37,6 +37,8 @@ var _pools: Array = []
 var _pool_t := 0.0
 var _base := {}
 
+var space := false   # Moon / Space race: black sky, stars, no weather
+
 func setup(s: GameSettings, w: World, e: Environment, l: DirectionalLight3D, v: CarVisual, q: int) -> void:
 	settings = s
 	world = w
@@ -44,6 +46,17 @@ func setup(s: GameSettings, w: World, e: Environment, l: DirectionalLight3D, v: 
 	sun = l
 	visual = v
 	quality = q
+	space = w.map_id == "race" and w.race_track_id in ["moon", "space"]
+	if space:
+		var sky_sh := ShaderMaterial.new()
+		sky_sh.shader = load("res://shaders/space_sky.gdshader")
+		sky_sh.set_shader_parameter("mode", 0 if w.race_track_id == "moon" else 1)
+		e.sky = Sky.new()
+		e.sky.sky_material = sky_sh
+		e.sky.radiance_size = Sky.RADIANCE_SIZE_32
+		e.background_mode = Environment.BG_SKY
+		e.fog_enabled = false
+		e.background_color = Color(0.02, 0.02, 0.05)
 	_base = {"sun": l.light_energy, "sun_col": l.light_color, "amb": e.ambient_light_energy,
 		"amb_col": e.ambient_light_color, "bg": e.background_color, "fog": e.fog_light_color}
 	_build_particles()
@@ -175,6 +188,8 @@ func _build_lamps() -> void:
 		_pools.append(o)
 
 func _wanted_weather() -> String:
+	if space:
+		return "sunny"   # no rain on the moon
 	if settings.weather == "changes":
 		return _wcycle[_wi]
 	return settings.weather
@@ -202,6 +217,8 @@ func update(dt: float, car_pos: Vector3, car_vel: Vector3) -> void:
 				want_night = 1.0
 			else:
 				want_night = 1.0 - (_clock - DAY_LEN - FADE_LEN - NIGHT_LEN) / FADE_LEN
+	if space:
+		want_night = 0.0
 	night = move_toward(night, want_night, dt * 0.5)
 	# weather
 	if settings.weather == "changes":
@@ -251,6 +268,8 @@ func _apply(_dt: float) -> void:
 	var bg: Color = (_base.bg as Color).lerp(Color(0.62, 0.66, 0.7), gloom * 1.6)
 	env.background_color = bg.lerp(Color(0.07, 0.09, 0.2), nk)
 	env.fog_light_color = (_base.fog as Color).lerp(Color(0.66, 0.7, 0.74), gloom * 1.6).lerp(Color(0.08, 0.1, 0.2), nk)
+	if space:
+		env.background_color = Color(0.02, 0.02, 0.05)
 	if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
 		var sm := env.sky.sky_material as ProceduralSkyMaterial
 		sm.sky_top_color = Color("7fa9cc").lerp(Color("8a939c"), gloom * 1.6).lerp(Color("0b1330"), nk)

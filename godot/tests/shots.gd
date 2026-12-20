@@ -102,15 +102,20 @@ func _init():
 			["race_count", "race:count", 0.0, Vector2(0, 0.0), 40],
 			["race_go", "race:go", 0.0, Vector2(0, 1.0), 150],
 			["race_side", "race:go", 0.0, Vector2(0.8, 1.0), 120],
+			["race_kart", "race:kart:40", 0.0, Vector2(0.6, 1.0), 40],
 			["race_loop", "race:loop:-22", 0.0, Vector2(0, 1.0), 50],
 			["race_loop2", "race:loop:-22", 0.0, Vector2(0, 1.0), 80],
-			["race_jump", "race:jump:2", 0.0, Vector2(0, 1.0), 20],
+			["race_jump", "race:jump:6", 0.0, Vector2(0, 1.0), 40],
+			["race_spiral", "race:spiral:80", 0.0, Vector2(-0.3, 1.0), 40],
+			["race_drop", "race:drop:0", 0.0, Vector2(0, 1.0), 40],
+			["race_water", "race:water:22", 0.0, Vector2(0, 1.0), 40],
 			["race_tunnel", "race:tunnel:6", 0.0, Vector2(0, 1.0), 30],
 			["race_boost", "race:boost", 0.0, Vector2(0, 1.0), 70],
 			["race_finish", "race:finish", 0.0, Vector2(0, 1.0), 120],
-			["picker", null, 0.0, Vector2(0, 0), 20],
+			["race_results", "race:finish", 0.0, Vector2(0, 1.0), 330],
+			["picker_track", null, 0.0, Vector2(0, 0), 20],
+			["picker_driver", null, 0.0, Vector2(0, 0), 20],
 			["preview", "race:preview", 0.0, Vector2(0, 1.0), 60],
-			["settings", null, 0.0, Vector2(0, 0), 20],
 		]
 	if only != "":
 		var keep := []
@@ -143,11 +148,15 @@ func _process(_d):
 			main.hud.race_count = ""
 			var base := 0.0
 			match bits[1]:
-				"loop": base = tr.loop_range.x
+				"loop": base = tr.loops[0].x
 				"jump": base = tr.jumps[0][0]
-				"tunnel": base = tr.tunnels[0][0]
-				"boost": base = 300.0
-				"finish": base = tr.total * 3.0 - 40.0
+				"tunnel": base = tr.tunnels[0][0] if not tr.tunnels.is_empty() else 500.0
+				"spiral": base = tr.helix_range.x if tr.helix_range.x >= 0.0 else 600.0
+				"drop": base = tr.helix_range.y + float(tr.cfg.helix.hold) if tr.helix_range.x >= 0.0 else 700.0
+				"water": base = tr.tanks[0][0] if not tr.tanks.is_empty() else 800.0
+				"boost": base = tr.boosts[1].s - 30.0
+				"kart": base = 200.0
+				"finish": base = tr.total * rg.laps - 40.0
 				"preview": base = 120.0
 			if bits.size() > 2:
 				base += float(bits[2])
@@ -157,12 +166,16 @@ func _process(_d):
 					for i in rg.racers.size():
 						var r = rg.racers[i]
 						r.s = base + [0.0, 9.0, 16.0, -8.0][i]
-						r.u = [0.0, -2.6, 2.6, 2.2][i]
+						r.u = [0.0, -3.6, 3.6, 3.2][i]
+						r.ps = r.s
+						r.pu = r.u
 						r.v = 26.0
 						r.lap = floori(r.s / tr.total)
 			if bits[1] == "boost":
-				rg.boost_charge = 1.0
-				rg.try_boost()
+				rg.racers[0].u = rg.track.boosts[1].u
+				rg.racers[0].pu = rg.racers[0].u
+			if bits[1] == "kart":
+				main.settings.zoom = 0.6
 			if bits[1] == "finish":
 				rg.racers[0].s += 20.0
 			if bits[1] == "preview":
@@ -286,8 +299,16 @@ func _process(_d):
 		if p[0] == "picker" or p[0] == "picker_boat":
 			main._open_picker()
 			if p[0] == "picker_boat":
-				main.picker._build.call_deferred(true)
+				main.picker._build.call_deferred("boat")
+		if p[0] == "picker_track" or p[0] == "picker_driver":
+			if main.picker != null:
+				main.picker.free()
+				main.picker = null
+			main._open_picker(p[0].substr(7))
 		main.hud.visible = not p[0].begins_with("preview") and not p[0].begins_with("picker")
+		if main.results_box != null and p[0] != "race_results":
+			main._close_results()
+		main._results_t = 0.0 if p[0] != "race_results" else main._results_t
 		if main.picker != null and not p[0].begins_with("picker"):
 			main.picker.queue_free()
 			main.picker = null

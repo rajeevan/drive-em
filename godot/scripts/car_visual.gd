@@ -20,6 +20,7 @@ var paint_std: Array = []
 var brake_lamps: Array = []
 var reverse_lamps: Array = []
 var smoke: Array = []
+var flames: Array = []   # boost fire out the back
 var light_bar_l: MeshInstance3D
 var light_bar_r: MeshInstance3D
 var siren_light: OmniLight3D
@@ -37,6 +38,13 @@ var _flash_col := Color.WHITE
 var _lean := 0.0
 var _pitch := 0.0
 var _last_speed := 0.0
+var kart_steer: Node3D     # go-kart: the steering wheel (turns with the dial)
+var kart_driver: Node3D    # go-kart: the animal, pulled sideways in turns
+var kart_flag: Node3D
+var _prev_fwd := Vector3.ZERO
+var _side_g := 0.0
+var _driver_roll := 0.0
+var _driver_roll_v := 0.0
 
 var _lamp_on_red := StandardMaterial3D.new()
 var _lamp_off_red := StandardMaterial3D.new()
@@ -60,16 +68,22 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	for c in get_children():
 		c.queue_free()
 	front_wheels.clear(); back_wheels.clear(); paint_mats.clear()
-	brake_lamps.clear(); reverse_lamps.clear(); smoke.clear()
+	brake_lamps.clear(); reverse_lamps.clear(); smoke.clear(); flames.clear()
 	light_bar_l = null; light_bar_r = null; siren_light = null
 	pivot = Node3D.new()
 	add_child(pivot)
-	var model_path: String = GameData.POLICE_MODEL if police else car.model
-	if car.get("extra", "") == "bathtub" and not police:
+	var model_path: String = GameData.POLICE_MODEL if police else str(car.get("model", ""))
+	kart_steer = null; kart_driver = null; kart_flag = null
+	if car.has("kart"):
+		model = KartModel.make(str(car.kart), car.get("kart_colour", Color.RED), int(car.get("number", 1)))
+		kart_steer = model.get_meta("steering")
+		kart_driver = model.get_meta("driver")
+		kart_flag = model.find_child("flag", true, false)
+	elif car.get("extra", "") == "bathtub" and not police:
 		model = _build_bathtub()
 	else:
 		model = load(GameData.model_path(model_path)).instantiate()
-	model.scale = Vector3.ONE * SCALE
+	model.scale = Vector3.ONE if car.has("kart") else Vector3.ONE * SCALE
 	pivot.add_child(model)
 	# newer models come in metres: hide their fake shadow plane and size them to fit
 	var want_len: float = GameData.POLICE_LEN if police else float(car.get("len", 0.0))
@@ -100,6 +114,13 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 			front_wheels.append(mi)
 		else:
 			back_wheels.append(mi)
+	# race cars: wheelFrontLeft / wheelBackRight
+	for n in model.find_children("wheel*", "Node3D", true, false):
+		var nm := String(n.name)
+		if nm.begins_with("wheelFront"):
+			front_wheels.append(n)
+		elif nm.begins_with("wheelBack"):
+			back_wheels.append(n)
 	# the newer cars name their wheels Wheel_FL / wheel_RR and so on
 	for n in model.find_children("*", "Node3D", true, false):
 		var nm := String(n.name)
@@ -149,12 +170,13 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 		_add_headlights(bb)
 	length = bb.size.z
 	width = bb.size.x
-	if want_len <= 0.0:
+	if want_len <= 0.0 and kart_steer == null:
 		_add_lamps(bb)   # newer models have their own lamps
 	if is_boat:
 		_add_wake(bb)
 	else:
 		_add_smoke(bb)
+		_add_flames(bb)
 	if police:
 		# the toy police car has a painted bar: our glowing one sits over it
 		_add_light_bar(bb, want_len > 0.0)
@@ -421,6 +443,46 @@ func _add_smoke(bb: AABB) -> void:
 		pivot.add_child(p)
 		smoke.append(p)
 
+## Fire out of the back while boosting.
+func _add_flames(bb: AABB) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _puff_texture()
+	for sx in [-1.0, 1.0]:
+		var p := CPUParticles3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.9, 0.9)
+		q.material = mat
+		p.mesh = q
+		p.amount = 28
+		p.lifetime = 0.35
+		p.emitting = false
+		p.local_coords = true
+		p.direction = Vector3(0, 0.15, -1)
+		p.spread = 10.0
+		p.initial_velocity_min = 7.0
+		p.initial_velocity_max = 10.0
+		p.gravity = Vector3.ZERO
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 1.0))
+		curve.add_point(Vector2(1, 0.3))
+		p.scale_amount_curve = curve
+		var grad := Gradient.new()
+		grad.set_color(0, Color(1.0, 0.95, 0.6, 1.0))
+		grad.add_point(0.35, Color(1.0, 0.55, 0.1, 0.9))
+		grad.set_color(grad.get_point_count() - 1, Color(0.9, 0.15, 0.05, 0.0))
+		p.color_ramp = grad
+		p.position = Vector3(sx * minf(bb.size.x * 0.25, 0.45), 0.45, bb.position.z + 0.1)
+		if kart_steer != null:
+			p.position = Vector3(sx * 0.18, 0.48, -1.6)
+			q.size = Vector2(0.6, 0.6)
+		pivot.add_child(p)
+		flames.append(p)
+
 static var _puff: Texture2D
 
 static func _puff_texture() -> Texture2D:
@@ -501,9 +563,13 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	pivot.scale = Vector3(1.0 + 0.10 * sq, 1.0 - 0.14 * sq, 1.0 + 0.06 * sq)
 	pivot.rotation = Vector3(_pitch - atan(car.ground_slope), 0.0, _lean)
 	if car.rail:
+		# riding a track (or a friend's car): the whole pose comes from outside
 		transform = car.rail_xform
 		pivot.position.y = 0.0
-		pivot.rotation = Vector3(_pitch * 0.5, 0.0, _lean * 1.5)
+		pivot.scale = Vector3.ONE
+		pivot.rotation = Vector3(0.0, 0.0, _lean * 1.5)
+	if kart_steer != null:
+		_animate_kart(car, dt)
 	if is_boat:
 		# bob on the waves, nose up as it speeds along, lean more into turns
 		var fast := clampf(absf(car.speed) / CarPhysics.MAX_SPEED, 0.0, 1.0)
@@ -521,6 +587,8 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	# tyre smoke while drifting
 	for s in smoke:
 		s.emitting = car.drifting and not is_boat
+	for f in flames:
+		f.emitting = car.boost_time > 0.0 and not is_boat
 	# flash (paint splash / car wash sparkle)
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - dt * 1.5)
@@ -601,3 +669,29 @@ func _add_wake(bb: AABB) -> void:
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)
 		wake.append(p)
+
+
+# ------------------------------------------------------------------ go-karts
+
+## The steering wheel turns with the dial; the driver gets pulled to the
+## outside of a corner (g-force) with a little springy wobble, and looks
+## into the turn. The flag flaps faster the faster you go.
+func _animate_kart(car: CarPhysics, dt: float) -> void:
+	var fwd := transform.basis.z.normalized() if car.rail else Vector3(sin(car.heading), 0, cos(car.heading))
+	var up := transform.basis.y.normalized() if car.rail else Vector3.UP
+	if dt > 0.0 and _prev_fwd != Vector3.ZERO:
+		# turn rate around our own up: positive = turning left
+		var yaw := _prev_fwd.cross(fwd).dot(up)
+		var g := clampf(yaw / dt * absf(car.speed) / 9.8, -2.5, 2.5)
+		_side_g += (g - _side_g) * minf(1.0, dt * 8.0)
+	_prev_fwd = fwd
+	var wheel := clampf(-car.smooth_steer * 2.2 - _side_g * 0.35, -1.6, 1.6)
+	kart_steer.rotation.y += (wheel - kart_steer.rotation.y) * minf(1.0, dt * 10.0)
+	# a spring for the lean: target roll is to the outside of the turn
+	var target := clampf(_side_g * 0.22, -0.45, 0.45)
+	var acc := (target - _driver_roll) * 120.0 - _driver_roll_v * 11.0
+	_driver_roll_v += acc * dt
+	_driver_roll += _driver_roll_v * dt
+	kart_driver.rotation = Vector3(-clampf(car.boost_time, 0.0, 1.0) * 0.12, clampf(_side_g * 0.18, -0.35, 0.35), _driver_roll)
+	if kart_flag != null:
+		kart_flag.rotation.y = sin(_t * (6.0 + absf(car.speed) * 0.6)) * 0.35 + clampf(absf(car.speed) * 0.04, 0.0, 1.0)
