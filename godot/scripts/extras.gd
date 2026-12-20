@@ -50,7 +50,8 @@ func setup(w: World, fx: Effects) -> void:
 	_build_loose()
 	if world.is_run():
 		_build_run()
-	spawn_stars()
+	if world.map_id != "race":   # the race track has its own stars along the track
+		spawn_stars()
 
 # ------------------------------------------------------------------ building
 

@@ -45,6 +45,9 @@ var hop := 0.0
 var ground_h := 0.0      # height of the road under the car (road hills)
 var ground_slope := 0.0  # uphill (+) or downhill (-) along the car
 var hop_vel := 0.0
+## On the race track the car rides a 3D line (loops too): this is where it is.
+var rail := false
+var rail_xform := Transform3D.IDENTITY
 var gear := 1
 var braking := false
 var brake_squeal := false

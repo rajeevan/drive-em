@@ -90,6 +90,21 @@ func _init():
 			["fuel", "fuel", 0.0, Vector2(0, 0.3), 40],
 			["maths", "start", 0.0, Vector2(0, 0.0), 40],
 		]
+	if main.force_map == "race":
+		plan = [
+			["race_count", "race:count", 0.0, Vector2(0, 0.0), 40],
+			["race_go", "race:go", 0.0, Vector2(0, 1.0), 150],
+			["race_side", "race:go", 0.0, Vector2(0.8, 1.0), 120],
+			["race_loop", "race:loop:-22", 0.0, Vector2(0, 1.0), 50],
+			["race_loop2", "race:loop:-22", 0.0, Vector2(0, 1.0), 80],
+			["race_jump", "race:jump:2", 0.0, Vector2(0, 1.0), 20],
+			["race_tunnel", "race:tunnel:6", 0.0, Vector2(0, 1.0), 30],
+			["race_boost", "race:boost", 0.0, Vector2(0, 1.0), 70],
+			["race_finish", "race:finish", 0.0, Vector2(0, 1.0), 120],
+			["picker", null, 0.0, Vector2(0, 0), 20],
+			["preview", "race:preview", 0.0, Vector2(0, 1.0), 60],
+			["settings", null, 0.0, Vector2(0, 0), 20],
+		]
 	if only != "":
 		var keep := []
 		for p in plan:
@@ -112,6 +127,40 @@ func _process(_d):
 			var d0: Vector2 = main.world.warp_dir(p[1], Vector2(sin(p[2]), cos(p[2])))
 			p[1] = main.world.warp(p[1])
 			p[2] = atan2(d0.x, d0.y)
+		if p[1] is String and p[1].begins_with("race:"):
+			var rg = main.race
+			var tr = main.world.race_track
+			var bits: PackedStringArray = p[1].split(":")
+			rg.reset_race()
+			main._count_t = 0.0
+			main.hud.race_count = ""
+			var base := 0.0
+			match bits[1]:
+				"loop": base = tr.loop_range.x
+				"jump": base = tr.jumps[0][0]
+				"tunnel": base = tr.tunnels[0][0]
+				"boost": base = 300.0
+				"finish": base = tr.total * 3.0 - 40.0
+				"preview": base = 120.0
+			if bits.size() > 2:
+				base += float(bits[2])
+			if bits[1] != "count":
+				rg.state = "race"
+				if bits[1] != "go":
+					for i in rg.racers.size():
+						var r = rg.racers[i]
+						r.s = base + [0.0, 9.0, 16.0, -8.0][i]
+						r.u = [0.0, -2.6, 2.6, 2.2][i]
+						r.v = 26.0
+						r.lap = floori(r.s / tr.total)
+			if bits[1] == "boost":
+				rg.boost_charge = 1.0
+				rg.try_boost()
+			if bits[1] == "finish":
+				rg.racers[0].s += 20.0
+			if bits[1] == "preview":
+				main.settings.zoom = 1.3
+			p[1] = null
 		if p[1] is String and (p[1] == "gate" or p[1] == "ramp"):
 			var w2 = main.world
 			var at2: Vector2

@@ -16,6 +16,8 @@ var delivery: Delivery
 var park: ThemePark
 var sea_fun: SeaFun
 var wpark: WaterPark
+var race: RaceGame
+var _count_t := 0.0
 var pause_menu: Control
 var _ride_car := {}
 
@@ -121,6 +123,12 @@ func _ready() -> void:
 	sea_fun.setup(world)
 	sea_fun.event.connect(_on_fun)
 	car.water = world.map_id == "sea"
+	if world.map_id == "race":
+		race = RaceGame.new()
+		add_child(race)
+		race.setup(world, effects, car)
+		race.event.connect(_on_race)
+		fuel.enabled = false
 	if car.water:
 		fuel.enabled = false   # no fuel stations at sea
 	car.x = world.start_pos.x
@@ -148,6 +156,8 @@ func _ready() -> void:
 	camera.make_current()
 	_cam_heading = car.heading
 	_update_camera(1.0, true)
+	if race != null:
+		camera.global_transform = race.camera_xform(0.0, settings.zoom, true)
 
 	sfx = Sfx.new()
 	add_child(sfx)
@@ -175,6 +185,10 @@ func _ready() -> void:
 	hud.settings_pressed.connect(_open_settings)
 	hud.horn_pressed.connect(_on_horn)
 	hud.siren_pressed.connect(func(): sfx.play("siren_short", 0.9))
+	hud.race = race != null
+	hud.boost_pressed.connect(func():
+		if race != null and not race.try_boost():
+			sfx.play("plop", 0.4))
 	hud.lights_toggled.connect(func():
 		visual.lights_on = not visual.lights_on
 		hud.lights_on = visual.lights_on
@@ -190,7 +204,7 @@ func _ready() -> void:
 	_set_police(settings.police_mode)
 	_switch_zone_audio(world.zone_at(car.x, car.z))
 	hud.zone_name = world.title if world.map_id != "town" else GameData.ZONE_LABELS[GameData.Zone.TOWN]
-	hud.zone_time = 3.0
+	hud.zone_time = 0.0 if race != null else 3.0
 	_apply_maths()
 	_apply_delivery()
 	_make_thumbnails.call_deferred()
@@ -200,7 +214,7 @@ func _ready() -> void:
 
 ## Police chase only lives in the town.
 func _police_on() -> bool:
-	return settings.police_mode and not world.is_run() and world.map_id != "sea"
+	return settings.police_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "race"
 
 # ------------------------------------------------------------------ map picker
 
@@ -359,11 +373,16 @@ func _process(delta: float) -> void:
 		# everything stands still while a menu is open; the camera still follows
 		# the settings (zoom, view) so you can see the change
 		engine.update(dt, 0.0, 0.0, 0.0)
-		if not park.riding and not wpark.riding:
+		if race != null:
+			camera.global_transform = race.camera_xform(dt, settings.zoom)
+		elif not park.riding and not wpark.riding:
 			_update_camera(dt)
 		return
 	sky.update(dt, Vector3(car.x, 0, car.z), Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed)
 	hud.wipers = settings.rider_view and sky.rain > 0.3 and not park.riding
+	if race != null:
+		_race_step(dt, delta)
+		return
 	park.update(dt)
 	if park.riding:
 		camera.global_transform = park.ride_camera()
@@ -487,6 +506,102 @@ func _process(delta: float) -> void:
 	if _save_timer < 0.0:
 		_save_timer = 20.0
 		settings.save()
+
+## The race track: the car rides the track; the dial steers across it and sets the speed.
+func _race_step(dt: float, delta: float) -> void:
+	hud.absolute = false
+	hud.keyboard_drive()
+	var steer := hud.steer
+	var throttle := hud.throttle
+	if test_input != null:
+		steer = test_input.x
+		throttle = test_input.y
+	race.update(dt, steer, throttle)
+	var me := race.player()
+	camera.global_transform = race.camera_xform(dt, settings.zoom)
+	var fast := clampf(me.v / RaceGame.TOP, 0.0, 1.5)
+	var want_fov := 60.0 + 10.0 * fast + (8.0 if me.boost > 0.0 else 0.0)
+	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, dt * 3.0))
+	gearbox.update(dt, me.v, RaceGame.TOP, maxf(throttle, 0.0), false, car.braking)
+	if gearbox.just_shifted:
+		sfx.play("shift", 0.3, randf_range(0.95, 1.05))
+	engine.update(dt, gearbox.rpm, gearbox.engine_load, me.v / RaceGame.BOOST_TOP)
+	visual.update_visual(car, dt)
+	guide.visible = false
+	if _count_t > 0.0:
+		_count_t -= dt
+		if _count_t <= 0.0:
+			hud.race_count = ""
+	hud.speed01 = me.v / RaceGame.BOOST_TOP
+	hud.gear_label = str(gearbox.gear + 1)
+	hud.boosting = me.boost > 0.0
+	hud.stars_left = race.stars.filter(func(st): return not st.gone).size()
+	hud.total_stars = settings.total_stars
+	hud.car_pos = Vector2(car.x, car.z)
+	hud.car_heading = car.heading
+	hud.star_spots = []
+	hud.race_lap = race.lap_of_player()
+	hud.race_laps = RaceGame.LAPS
+	hud.race_place = race.place_of_player()
+	hud.boost_charge = race.boost_charge
+	hud.racer_spots = race.map_spots()
+	hud.fuel = -1.0
+	_watch_speed(delta)
+	_save_timer -= dt
+	if _save_timer < 0.0:
+		_save_timer = 20.0
+		settings.save()
+
+const RACE_PRIZE := [5, 3, 2, 1]
+
+func _on_race(kind: String, data: Variant) -> void:
+	match kind:
+		"count":
+			var c: int = data
+			if c > 0:
+				hud.race_count = str(c)
+				sfx.play("ding", 0.8, 1.0)
+			else:
+				hud.race_count = "GO!"
+				_count_t = 1.0
+				sfx.play("ding", 0.9, 1.6)
+				sfx.play("boost", 0.7)
+		"lap":
+			var n: int = data
+			hud.message = "Last lap!" if n == RaceGame.LAPS else "Lap %d!" % n
+			hud.message_time = 2.0
+			sfx.play("ding", 0.8, 1.3)
+		"boost":
+			sfx.play("boost", 0.9)
+			sfx.play("whoosh", 0.7)
+		"pad":
+			sfx.play("boost", 0.6, 1.15)
+			sfx.play("whoosh", 0.5, 1.2)
+		"jump":
+			sfx.play("wheee", 0.9, randf_range(0.95, 1.1))
+			effects.confetti(visual.global_position, 60)
+		"land":
+			sfx.play("land", 0.8)
+		"loop":
+			sfx.play("wheee", 0.9, 1.15)
+			hud.message = "Loop-the-loop!"
+			hud.message_time = 1.8
+		"bump":
+			sfx.boing(clampf(float(data) * 3.0, 4.0, 18.0))
+		"star":
+			_on_fun("star", data, null)
+		"finish":
+			var place: int = data
+			var prize: int = RACE_PRIZE[clampi(place - 1, 0, 3)]
+			settings.total_stars += prize
+			hud.message = "You came %s! +%d stars" % [Hud.PLACES[clampi(place - 1, 0, 3)], prize]
+			hud.message_time = 5.0
+			sfx.play("victory")
+			effects.confetti(visual.global_position, 200 if place == 1 else 120)
+			settings.save()
+		"again":
+			hud.message = "Here we go again!"
+			hud.message_time = 2.0
 
 ## Point-to-drive: turn towards where the finger points on the screen and drive.
 ## If the car is pushing against something and not moving, it backs up a little by itself.
@@ -869,7 +984,7 @@ func _on_fuel(kind: String) -> void:
 ## Maths mode on: hide the stars and start a round. Off: stars come back.
 func _apply_maths() -> void:
 	extras.set_stars_on(not settings.maths_on)
-	if settings.maths_on:
+	if settings.maths_on and race == null:
 		maths.start(Vector2(car.x, car.z))
 	else:
 		maths.stop()

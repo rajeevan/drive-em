@@ -90,14 +90,15 @@ var finish := {}                 # {p: Vector2, dir: Vector2}
 var run_loop := PackedVector2Array()
 var run_branches: Array = []     # {pts, from, to, kind}
 var run_zone := GameData.Zone.SAFARI
+var race_track: RaceTrack = null   # the toy race track map
 var _segs: Array = []
 var _seg_grid := {}
 var _aabb_cache := {}
 ## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
 ## and how far you can see (set before generate()).
 var quality := 1
-const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea"]
-const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea"}
+const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea", "race"]
+const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea", "race": "Race Track"}
 var _parts_cache := {}
 var _scene_cache := {}
 
@@ -111,6 +112,12 @@ func generate(seed_value := 7, which := "town") -> void:
 		return
 	if map_id == "sea":
 		SeaWorld.new().build(self)
+		_finish()
+		return
+	if map_id == "race":
+		run_zone = GameData.Zone.TOWN
+		_build_ground()
+		RaceTrack.new().build(self)
 		_finish()
 		return
 	# everything is laid out on a square grid first, then bent (see warp())
@@ -289,7 +296,7 @@ func _build_ground() -> void:
 	g.mesh = pm
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
-	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2}.get(map_id, 0))
+	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2, "race": 3}.get(map_id, 0))
 	mat.set_shader_parameter("warp_a", WARP_A if warp_on else 0.0)
 	mat.set_shader_parameter("warp_ph", Vector4(_wp[0], _wp[1], _wp[2], _wp[3]))
 	mat.set_shader_parameter("warp_k", Vector2(_wp[4], _wp[5]))

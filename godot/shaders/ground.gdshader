@@ -52,6 +52,11 @@ void fragment() {
 		float rip = sin(p.x * 0.9 + sin(p.y * 0.12) * 4.0) * 0.5 + 0.5;
 		float nn = noise(p * 0.05) * 0.12 + noise(p * 0.6) * 0.05;
 		c = vec3(0.86, 0.75, 0.53) * (0.9 + nn + rip * 0.05);
+	} else if (map_mode == 3) {
+		// race track lawn: mown stripes
+		float st = step(0.5, fract((p.x + p.y) / 16.0));
+		float nn = noise(p * 0.15) * 0.08 + noise(p * 1.3) * 0.04;
+		c = mix(vec3(0.47, 0.70, 0.40), vec3(0.53, 0.76, 0.44), st) * (0.95 + nn);
 	} else if (map_mode == 1) {
 		float sand = smoothstep(150.0, 235.0, p.x + noise(p * 0.05) * 20.0);
 		vec3 grass = vec3(0.50, 0.68, 0.44);

@@ -500,6 +500,10 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	pivot.position.y = car.hop
 	pivot.scale = Vector3(1.0 + 0.10 * sq, 1.0 - 0.14 * sq, 1.0 + 0.06 * sq)
 	pivot.rotation = Vector3(_pitch - atan(car.ground_slope), 0.0, _lean)
+	if car.rail:
+		transform = car.rail_xform
+		pivot.position.y = 0.0
+		pivot.rotation = Vector3(_pitch * 0.5, 0.0, _lean * 1.5)
 	if is_boat:
 		# bob on the waves, nose up as it speeds along, lean more into turns
 		var fast := clampf(absf(car.speed) / CarPhysics.MAX_SPEED, 0.0, 1.0)

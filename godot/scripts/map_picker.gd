@@ -11,6 +11,7 @@ const CARDS := [
 	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
 	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],
+	["race", "Race Track", "Loops, jumps, boost!", Color("ff7a1a")],
 ]
 const BOAT_CARDS := [
 	["jetski", "Jet ski", "Small, quick and splashy", Color("3a86ff")],
@@ -60,9 +61,10 @@ func _build(choose_boat := false) -> void:
 	var cards: Array = BOAT_CARDS if choose_boat else CARDS
 	for ci in cards.size():
 		var c: Array = cards[ci]
-		var row: HBoxContainer = rows[0 if ci < 3 else 1]
+		var per_row := ceili(cards.size() / 2.0)
+		var row: HBoxContainer = rows[0 if ci < per_row else 1]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(290, 285)
+		b.custom_minimum_size = Vector2(290 if per_row <= 3 else 268, 285)
 		b.focus_mode = Control.FOCUS_NONE
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = c[3]
@@ -89,7 +91,7 @@ func _build(choose_boat := false) -> void:
 			pic.texture = load(path)
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.custom_minimum_size = Vector2(258, 165)
+		pic.custom_minimum_size = Vector2(258 if cards.size() <= 6 else 236, 165)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(pic)
 		for t in [[c[1], 34], [c[2], 19]]:

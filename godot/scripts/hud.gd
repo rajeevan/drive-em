@@ -9,6 +9,7 @@ signal settings_pressed
 signal horn_pressed
 signal siren_pressed
 signal lights_toggled
+signal boost_pressed
 
 const DEAD_ZONE := 0.18
 const BG := Color(0, 0, 0, 0.28)
@@ -56,6 +57,15 @@ var answer_spots: Array = []
 var answer_hint = null
 ## Riding the rollercoaster: only messages show.
 var riding := false
+# race track
+var race := false
+var race_lap := 1
+var race_laps := 3
+var race_place := 1
+var race_count := ""        # "3", "2", "1", "GO!" during the countdown
+var boost_charge := 1.0
+var racer_spots: Array = []  # [Vector2, Color]
+var _boost_down := 0.0
 ## City Rider in the rain: wipers sweep raindrops off the screen.
 var wipers := false
 var delivery_on := false
@@ -107,6 +117,10 @@ func siren_center() -> Vector2:
 	var h := horn_center()
 	return h + Vector2(0, -190.0 * _ui_scale())
 
+func boost_center() -> Vector2:
+	var h := horn_center()
+	return h + Vector2(0, -200.0 * _ui_scale())
+
 func lights_center() -> Vector2:
 	var h := horn_center()
 	var dx := -150.0 if _right_side() else 150.0
@@ -149,6 +163,9 @@ func _input(event: InputEvent) -> void:
 				"siren": siren_pressed.emit()
 				"lights": lights_toggled.emit()
 				"gear": settings_pressed.emit()
+				"boost":
+					_boost_down = 0.25
+					boost_pressed.emit()
 			get_viewport().set_input_as_handled()
 		else:
 			if _touches.get(t.index, "") == "dial":
@@ -169,6 +186,8 @@ func _hit(p: Vector2) -> String:
 		return "dial"
 	if p.distance_to(horn_center()) < horn_radius() * 1.15:
 		return "horn"
+	if race and p.distance_to(boost_center()) < horn_radius() * 1.15:
+		return "boost"
 	if police and p.distance_to(siren_center()) < horn_radius() * 0.9:
 		return "siren"
 	if police and p.distance_to(lights_center()) < horn_radius() * 0.8:
@@ -243,6 +262,8 @@ func _process(dt: float) -> void:
 		size = vs
 	if _horn_down > 0.0:
 		_horn_down -= dt
+	if _boost_down > 0.0:
+		_boost_down -= dt
 	if zone_time > 0.0:
 		zone_time -= dt
 	if message_time > 0.0:
@@ -267,6 +288,8 @@ func _draw() -> void:
 	_draw_horn(s)
 	if police:
 		_draw_police_buttons(s)
+	if race:
+		_draw_race(s)
 	_draw_speedbar(s)
 	_draw_stars(s)
 	_draw_fuel(s)
@@ -342,6 +365,44 @@ func _draw_horn(s: float) -> void:
 	for i in 3:
 		var rr := (46.0 + i * 12.0) * s
 		draw_arc(c + Vector2(8, 0) * s, rr, -0.5, 0.5, 12, Color(0.35, 0.2, 0.05, 0.7 - i * 0.2), 4 * s, true)
+
+const PLACES := ["1st", "2nd", "3rd", "4th"]
+
+func _draw_race(s: float) -> void:
+	# the boost button: fills up slowly, glows when it's ready
+	var c := boost_center()
+	var r := horn_radius() * (0.92 if _boost_down > 0.0 else 1.0)
+	var ready := boost_charge >= 1.0
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 150.0)
+	draw_circle(c + Vector2(4, 7) * s, r, Color(0, 0, 0, 0.25))
+	draw_circle(c, r, Color(0.25, 0.27, 0.35, 0.85))
+	if ready:
+		draw_circle(c, r, Color(1.0, 0.35 + 0.15 * pulse, 0.1))
+	else:
+		# a pie that fills up
+		var pts := PackedVector2Array([c])
+		var n := 32
+		for i in n + 1:
+			var a := -PI * 0.5 + TAU * boost_charge * i / n
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		if boost_charge > 0.01:
+			draw_colored_polygon(pts, Color(1.0, 0.55, 0.2, 0.75))
+	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 0.6) if ready else Color(1, 1, 1, 0.8), (8.0 if ready else 5.0) * s, true)
+	# a lightning bolt
+	var col := Color.WHITE if ready else Color(1, 1, 1, 0.6)
+	var bolt := PackedVector2Array([c + Vector2(8, -40) * s, c + Vector2(-20, 6) * s, c + Vector2(-2, 6) * s,
+		c + Vector2(-10, 40) * s, c + Vector2(22, -8) * s, c + Vector2(4, -8) * s])
+	draw_colored_polygon(bolt, col)
+	_text(c + Vector2(-r, r + 34 * s), "BOOST", int(26 * s), col, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
+	# lap and place, top middle under the gear
+	var box := Rect2(size.x * 0.5 - 220 * s, 112 * s, 440 * s, 70 * s)
+	draw_rect(box, BG, true)
+	_text(Vector2(box.position.x + 20 * s, box.position.y + 52 * s), "Lap %d/%d" % [race_lap, race_laps], int(40 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, int(6 * s))
+	var pc: Color = [Color(1, 0.84, 0.1), Color(0.85, 0.88, 0.95), Color(1, 0.6, 0.3), Color(0.7, 0.85, 1)][clampi(race_place - 1, 0, 3)]
+	_text(Vector2(box.position.x, box.position.y + 56 * s), PLACES[clampi(race_place - 1, 0, 3)], int(54 * s), pc, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 24 * s, int(8 * s))
+	if race_count != "":
+		var big := 220 if race_count != "GO!" else 200
+		_text(Vector2(0, size.y * 0.45), race_count, int(big * s), Color(1, 0.85, 0.1) if race_count != "GO!" else Color(0.4, 1, 0.4), HORIZONTAL_ALIGNMENT_CENTER, size.x, int(20 * s))
 
 func _draw_police_buttons(s: float) -> void:
 	var c := siren_center()
@@ -485,7 +546,16 @@ func _draw_map(s: float) -> void:
 	var sc := r.size.x / (half * 2.0)
 	var to_map := func(p: Vector2) -> Vector2:
 		return Vector2(r.position.x + (half - p.x) * sc, r.position.y + (half - p.y) * sc)
-	if world.is_run():
+	if race and world.race_track != null:
+		draw_rect(r, Color("8fcf7a"), true)
+		var mp := PackedVector2Array()
+		for q in world.race_track.map_line:
+			mp.append(to_map.call(q))
+		draw_polyline(mp, Color("ff7a1a"), 5 * s)
+		for sp in racer_spots:
+			draw_circle(to_map.call(sp[0]), 6 * s, sp[1])
+			draw_arc(to_map.call(sp[0]), 6 * s, 0, TAU, 16, Color.WHITE, 2 * s)
+	elif world.is_run():
 		draw_rect(r, Color("8fbf6a") if world.map_id == "jungle" else Color("e2cf8a"), true)
 		for pts in world.paths:
 			var mp := PackedVector2Array()
