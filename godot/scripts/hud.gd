@@ -47,6 +47,7 @@ var star_pop := 0.0
 var fuel := -1.0
 var fuel_filling := false
 var fuel_spots: Array = []
+var gate_spots: Array = []   # Open Sea: the next gate of each trail
 ## Maths mode: the sum on screen ("" when off), which sum of the round, right first time.
 var maths_text := ""
 var maths_number := 0
@@ -493,6 +494,14 @@ func _draw_map(s: float) -> void:
 			draw_polyline(mp, Color(0.55, 0.38, 0.22), 4 * s)
 		if not world.finish.is_empty():
 			draw_circle(to_map.call(world.finish.p), 5 * s, Color.WHITE)
+	elif world.map_id == "sea":
+		draw_rect(r, Color(0.35, 0.65, 0.88), true)
+		for isl in world.islands:
+			draw_circle(to_map.call(isl.c), maxf(2.5, (isl.r + 2.0) * sc), Color("ecd9a0"))
+			if isl.r > 14.0:
+				draw_circle(to_map.call(isl.c), maxf(1.5, isl.r * 0.6 * sc), Color("8cbf6a"))
+		for g in gate_spots:
+			draw_rect(Rect2(to_map.call(g) - Vector2(4, 4) * s, Vector2(8, 8) * s), Color(1.0, 0.6, 0.1), true)
 	elif world.map_id != "town":
 		draw_rect(r, Color("e3cf98") if world.map_id == "dunes" else Color("8fcf7a"), true)
 		if world.map_id == "seaside":

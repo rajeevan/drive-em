@@ -39,6 +39,8 @@ var theme_park := {}         # {rect, center, front, entrance, road_point, road_
 var depot := {}              # {p, dir}: where delivery jobs start (town only)
 var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
+var islands: Array = []      # Open Sea: {c, r}
+var gate_trails: Array = []  # Open Sea: each an Array of {p, dir} gates to ride through in order
 var hills: Array = []        # road hills, in grid space: {r, v, a, b, n, h}
 var potholes: Array = []     # Vector2 (bent)
 var speed_bumps: Array = []  # {p, dir} (bent)
@@ -60,6 +62,7 @@ const PUSH_KINDS := {
 	"pirate/barrel": 1.3, "graveyard/bench": 1.8, "holiday/bench": 1.8, "platformer/crate": 1.3,
 	"mini-market/shopping-cart": 1.2, "graveyard/hay-bale": 2.0, "graveyard/hay-bale-bundled": 2.0,
 	"city-commercial/detail-parasol-a": 1.2, "city-commercial/detail-parasol-b": 1.2,
+	"watercraft/buoy": 1.0,
 }
 ## Size of loose things added around the map.
 const PUSH_SCALE := {
@@ -69,6 +72,7 @@ const PUSH_SCALE := {
 	"pirate/barrel": 0.9, "graveyard/bench": 2.9, "holiday/bench": 2.2, "platformer/crate": 2.2,
 	"mini-market/shopping-cart": 2.8, "graveyard/hay-bale": 5.0, "graveyard/hay-bale-bundled": 5.0,
 	"city-commercial/detail-parasol-a": 12.0, "city-commercial/detail-parasol-b": 12.0,
+	"watercraft/buoy": 2.0,
 }
 ## How far scenery is drawn, by quality.
 func view_range() -> float:
@@ -91,8 +95,8 @@ var _aabb_cache := {}
 ## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
 ## and how far you can see (set before generate()).
 var quality := 1
-const MAPS := ["town", "seaside", "dunes", "safari", "jungle"]
-const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run"}
+const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea"]
+const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea"}
 var _parts_cache := {}
 var _scene_cache := {}
 
@@ -104,9 +108,13 @@ func generate(seed_value := 7, which := "town") -> void:
 		RunTrack.new().build(self, map_id)
 		_finish()
 		return
+	if map_id == "sea":
+		SeaWorld.new().build(self)
+		_finish()
+		return
 	# everything is laid out on a square grid first, then bent (see warp())
 	warp_on = true
-	_warp_phase = {"town": 0.0, "seaside": 1.7, "dunes": 3.1}.get(map_id, 0.0)
+	_set_warp(seed_value)
 	_build_ground()
 	_child_mark = get_child_count()
 	_choose_hills()
@@ -247,6 +255,8 @@ func box(x0: float, z0: float, x1: float, z1: float, tag := "") -> Collider:
 	return add_collider(Collider.box(x0, z0, x1, z1, tag))
 
 func on_road(x: float, z: float, margin := 0.0) -> bool:
+	if map_id == "sea":
+		return true   # the whole sea is for riding on
 	if _warp_ready:
 		var q := unwarp(Vector2(x, z))
 		x = q.x
@@ -280,7 +290,8 @@ func _build_ground() -> void:
 	mat.shader = load("res://shaders/ground.gdshader")
 	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2}.get(map_id, 0))
 	mat.set_shader_parameter("warp_a", WARP_A if warp_on else 0.0)
-	mat.set_shader_parameter("warp_phase", _warp_phase)
+	mat.set_shader_parameter("warp_ph", Vector4(_wp[0], _wp[1], _wp[2], _wp[3]))
+	mat.set_shader_parameter("warp_k", Vector2(_wp[4], _wp[5]))
 	g.material_override = mat
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(g)
@@ -1021,6 +1032,13 @@ func random_star_spot(avoid: Array) -> Vector2:
 			if not _near_any(p, avoid, 25.0) and not blocked(p.x, p.y, 2.0):
 				return p
 		return paths[0][0]
+	if map_id == "sea":
+		for _i in 400:
+			var p := Vector2(range_f(-HALF + 15, HALF - 15), range_f(-HALF + 15, HALF - 15))
+			if p.length() < 15.0 or blocked(p.x, p.y, 3.0) or _near_any(p, avoid, 30.0):
+				continue
+			return p
+		return Vector2(40, 40)
 	for _i in 400:
 		var p: Vector2
 		if rng.randf() < 0.7:
@@ -1148,6 +1166,8 @@ func _category(path: String, s: float) -> String:
 		return "pole"
 	if path.begins_with("pirate/ship"):
 		return "boat"
+	if path.begins_with("watercraft/ship") or path.begins_with("watercraft/boat"):
+		return "ship"
 	if path.begins_with("city-commercial/building") or path.begins_with("city-suburban/building-type"):
 		return "house"
 	var fp := footprint(path, s)
@@ -1198,6 +1218,21 @@ func _place(path: String, t: Transform3D, flat: bool) -> void:
 			if not is_run():
 				var hc := (lo + hi) * 0.5
 				houses.append({"p": hc, "door": road_door(hc), "top": model_aabb(path).end.y * s})
+		"ship":
+			# a row of circles along the hull, so long ships are solid end to end
+			var along_x := fp.size.x > fp.size.y
+			var rad := minf(fp.size.x, fp.size.y) * 0.45
+			var lo: float = (fp.position.x if along_x else fp.position.y) + rad
+			var hi: float = (fp.end.x if along_x else fp.end.y) - rad
+			var mid := fp.get_center()
+			var u := lo
+			while true:
+				var local := Vector2(u, mid.y) if along_x else Vector2(mid.x, u)
+				var c := xf * local
+				circle(c.x, c.y, rad, "rock")
+				if u >= hi:
+					break
+				u = minf(u + rad, hi)
 		"solid":
 			var c := xf * fp.get_center()
 			var tag := "candy" if path.begins_with("food") or path.begins_with("holiday/candy") else ("rock" if path.contains("rock") or path.contains("stone") or path.contains("statue") else "house")
@@ -1265,7 +1300,7 @@ func _try_push(key: String, x: float, z: float, rot := -999.0) -> void:
 	for p in pushables:
 		if (p.pos as Vector2).distance_to(Vector2(x, z)) < 2.5:
 			return
-	if key != "city-roads/construction-cone" and key != "city-roads/construction-barrier" and on_road(x, z, -1.0):
+	if map_id != "sea" and key != "city-roads/construction-cone" and key != "city-roads/construction-barrier" and on_road(x, z, -1.0):
 		return
 	pushables.append({"key": key, "pos": Vector2(x, z), "rot": range_f(0, TAU) if rot < -100.0 else rot,
 		"s": float(PUSH_SCALE.get(key, 1.0))})
@@ -1282,7 +1317,7 @@ func zone_at(x: float, z: float) -> int:
 		"town":
 			var q := unwarp(Vector2(x, z)) if _warp_ready else Vector2(x, z)
 			return GameData.zone_at(q.x, q.y)
-		"seaside": return GameData.Zone.BEACH
+		"seaside", "sea": return GameData.Zone.BEACH
 		"dunes": return GameData.Zone.SAFARI
 	return run_zone
 
@@ -1368,15 +1403,27 @@ const WARP_A := 8.0
 var warp_on := false
 var _warp_ready := false     # true once bent: lookups like on_road() unbend first
 var _warp_phase := 0.0
+## Bend shape: four phases and two wavelength stretches.
+var _wp := [0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+
+## Seed 7 is the original layout; any other seed gives a fresh set of curves.
+func _set_warp(seed_value: int) -> void:
+	if seed_value == 7:
+		var ph: float = {"town": 0.0, "seaside": 1.7, "dunes": 3.1}.get(map_id, 0.0)
+		_wp = [ph, ph * 2.0, ph * 1.5, ph, 1.0, 1.0]
+		return
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_value * 31 + 1
+	_wp = [r.randf() * TAU, r.randf() * TAU, r.randf() * TAU, r.randf() * TAU, r.randf_range(0.8, 1.2), r.randf_range(0.8, 1.2)]
 var _child_mark := 0
 
 ## How far the grid point p moves when the world is bent.
 func warp_d(p: Vector2) -> Vector2:
 	if not warp_on:
 		return Vector2.ZERO
-	var ph := _warp_phase
-	var dx := 0.62 * sin(p.y * 0.026 + 1.3 + ph) + 0.38 * sin(p.y * 0.049 + p.x * 0.012 + 4.0 + ph * 2.0)
-	var dz := 0.62 * sin(p.x * 0.029 + 0.4 + ph * 1.5) + 0.38 * sin(p.x * 0.044 - p.y * 0.014 + 2.2 + ph)
+	var w := _wp
+	var dx := 0.62 * sin(p.y * 0.026 * w[4] + 1.3 + w[0]) + 0.38 * sin(p.y * 0.049 * w[5] + p.x * 0.012 + 4.0 + w[1])
+	var dz := 0.62 * sin(p.x * 0.029 * w[4] + 0.4 + w[2]) + 0.38 * sin(p.x * 0.044 * w[5] - p.y * 0.014 + 2.2 + w[3])
 	# fade out at the edge, so the fence (and the sea shore) stay put
 	var wx := clampf((HALF - 8.0 - absf(p.x)) / 45.0, 0.0, 1.0)
 	var wz := clampf((HALF - 8.0 - absf(p.y)) / 45.0, 0.0, 1.0)

@@ -10,7 +10,15 @@ const CARDS := [
 	["dunes", "Sand Dunes", "Cactus and big sand hills", Color("d49a4a")],
 	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
+	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],
 ]
+const BOAT_CARDS := [
+	["jetski", "Jet ski", "Small, quick and splashy", Color("3a86ff")],
+	["boat", "Speed boat", "Big, fast and fun", Color("2a9d8f")],
+]
+
+## Set when the Open Sea was picked: which boat to ride.
+var boat := ""
 
 var current := "town"
 
@@ -22,7 +30,9 @@ func _process(_d: float) -> void:
 	size = get_viewport_rect().size
 	position = Vector2.ZERO
 
-func _build() -> void:
+func _build(choose_boat := false) -> void:
+	for c in get_children():
+		c.queue_free()
 	var bg := ColorRect.new()
 	bg.color = Color(0.1, 0.18, 0.3, 0.78)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -33,7 +43,7 @@ func _build() -> void:
 	box.add_theme_constant_override("separation", 22)
 	add_child(box)
 	var title := Label.new()
-	title.text = "Where shall we drive?"
+	title.text = "Jet ski or speed boat?" if choose_boat else "Where shall we drive?"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color.WHITE)
@@ -47,8 +57,9 @@ func _build() -> void:
 		row.add_theme_constant_override("separation", 24)
 		box.add_child(row)
 		rows.append(row)
-	for ci in CARDS.size():
-		var c: Array = CARDS[ci]
+	var cards: Array = BOAT_CARDS if choose_boat else CARDS
+	for ci in cards.size():
+		var c: Array = cards[ci]
 		var row: HBoxContainer = rows[0 if ci < 3 else 1]
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(290, 285)
@@ -72,6 +83,8 @@ func _build() -> void:
 		b.add_child(inner)
 		var pic := TextureRect.new()
 		var path := "res://assets/previews/%s.png" % c[0]
+		if choose_boat:
+			b.custom_minimum_size = Vector2(380, 330)
 		if ResourceLoader.exists(path):
 			pic.texture = load(path)
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -90,5 +103,10 @@ func _build() -> void:
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			inner.add_child(l)
 		var id: String = c[0]
-		b.pressed.connect(func(): picked.emit(id))
+		if choose_boat:
+			b.pressed.connect(func(): boat = id; picked.emit("sea"))
+		elif id == "sea":
+			b.pressed.connect(func(): _build.call_deferred(true))
+		else:
+			b.pressed.connect(func(): picked.emit(id))
 		row.add_child(b)

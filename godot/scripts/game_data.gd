@@ -22,6 +22,18 @@ const CARS := [
 	{"id": "future", "paint_cell": [15, 1], "label": "Space racer", "model": "car/race-future", "stars": 110, "paint": true, "engine": "electric"},
 	{"id": "garbage", "label": "Bin lorry", "model": "car/garbage-truck", "stars": 130, "paint": false, "engine": "truck"},
 ]
+## What you ride on the Open Sea.
+const BOATS := [
+	{"id": "jetski", "label": "Jet ski", "model": "watercraft/boat-speed-g", "len": 4.0, "stars": 0, "paint": false, "engine": "sports", "boat": true, "extra": "jetski"},
+	{"id": "boat", "label": "Speed boat", "model": "watercraft/boat-speed-j", "len": 6.2, "stars": 0, "paint": false, "engine": "truck", "boat": true},
+]
+
+static func boat_by_id(id: String) -> Dictionary:
+	for b in BOATS:
+		if b.id == id:
+			return b
+	return BOATS[0]
+
 const POLICE_MODEL := "res://assets/cars/toy/police_classic"
 const POLICE_LEN := 4.7
 const ROBBER_MODEL := "res://assets/cars/rally/street_coupe_dengo"

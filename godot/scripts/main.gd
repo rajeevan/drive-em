@@ -14,6 +14,7 @@ var maths: MathsGame
 var sky: SkyWeather
 var delivery: Delivery
 var park: ThemePark
+var sea_fun: SeaFun
 var _ride_car := {}
 
 var settings := GameSettings.new()
@@ -64,6 +65,8 @@ var no_picker := false
 var force_map := ""
 ## Tests can force a graphics level (-1 auto, 0..2).
 var force_quality := -2
+## Tests can pick the layout number.
+var force_seed := -1
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
@@ -72,11 +75,14 @@ func _ready() -> void:
 		settings.map = force_map
 	if force_quality > -2:
 		settings.quality = force_quality
+	if force_seed >= 0:
+		settings.map_seed = force_seed
 	_setup_environment()
 	world = World.new()
 	world.quality = settings.effective_quality()
 	add_child(world)
-	world.generate(7, settings.map)
+	# open worlds use the layout number ("New town" changes it); run tracks stay as they are
+	world.generate(7 if settings.map in ["safari", "jungle"] else settings.map_seed, settings.map)
 	effects = Effects.new()
 	add_child(effects)
 	extras = Extras.new()
@@ -104,6 +110,13 @@ func _ready() -> void:
 	add_child(park)
 	park.setup(world)
 	park.event.connect(_on_ride)
+	sea_fun = SeaFun.new()
+	add_child(sea_fun)
+	sea_fun.setup(world)
+	sea_fun.event.connect(_on_fun)
+	car.water = world.map_id == "sea"
+	if car.water:
+		fuel.enabled = false   # no fuel stations at sea
 	car.x = world.start_pos.x
 	car.z = world.start_pos.y
 	car.heading = atan2(world.start_dir.x, world.start_dir.y)
@@ -181,7 +194,7 @@ func _ready() -> void:
 
 ## Police chase only lives in the town.
 func _police_on() -> bool:
-	return settings.police_mode and not world.is_run()
+	return settings.police_mode and not world.is_run() and world.map_id != "sea"
 
 # ------------------------------------------------------------------ map picker
 
@@ -197,6 +210,12 @@ func _open_picker() -> void:
 
 func _on_map_picked(id: String) -> void:
 	sfx.play("click", 0.7)
+	if picker.boat != "" and picker.boat != settings.boat_id:
+		settings.boat_id = picker.boat
+		settings.save()
+		if id == settings.map:
+			_build_car()
+			engine.set_kind(settings.engine_for_car())
 	if id == settings.map:
 		picker.queue_free()
 		picker = null
@@ -274,8 +293,10 @@ func _cp3() -> Vector3:
 
 func _build_car() -> void:
 	var entry := GameData.car_by_id(settings.car_id)
+	if world.map_id == "sea":
+		entry = GameData.boat_by_id(settings.boat_id)
 	visual.build(entry, settings.colour, _police_on())
-	if not _police_on():
+	if not _police_on() and world.map_id != "sea":
 		visual.add_garage(settings.garage_on.filter(func(id): return settings.garage_owned.has(id)))
 	visual.lights_on = false
 	if hud != null:
@@ -316,6 +337,9 @@ func _switch_zone_audio(z: int) -> void:
 	if world.is_run():
 		m = "safari"
 		a = "amb_forest" if world.map_id == "jungle" else "amb_farm"
+	if world.map_id == "sea":
+		m = "beach"
+		a = "amb_beach"
 	music.stream = _music_streams[m]
 	music.play()
 	ambience.stream = _amb_streams[a]
@@ -408,6 +432,7 @@ func _process(delta: float) -> void:
 	extras.update(dt, car)
 	maths.update(dt, car)
 	delivery.update(dt, car)
+	sea_fun.update(dt, car)
 	_update_guide(dt)
 	_watch_speed(delta)
 	visual.update_visual(car, dt)
@@ -424,6 +449,7 @@ func _process(delta: float) -> void:
 	hud.delivery_on = delivery.active
 	hud.fuel = fuel.level if fuel.enabled else -1.0
 	hud.fuel_filling = fuel.filling
+	hud.gate_spots = sea_fun.gate_spots()
 	hud.fuel_spots = world.fuel_stations.map(func(st): return st.p) if fuel.enabled else []
 	hud.maths_text = maths.text if maths.active else ""
 	hud.maths_number = maths.number
@@ -564,6 +590,8 @@ func _update_guide(dt: float) -> void:
 			target = rp
 	elif settings.rider_view and maths.active:
 		target = maths.nearest_pos(cp)
+	elif world.map_id == "sea" and sea_fun.next_gate_near(cp) != null:
+		target = sea_fun.next_gate_near(cp)
 	elif settings.rider_view:
 		var best := INF
 		for p in extras.star_positions():
@@ -571,7 +599,7 @@ func _update_guide(dt: float) -> void:
 			if d < best:
 				best = d
 				target = p
-	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (urgent or settings.rider_view or _police_on() or world.is_run())
+	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (urgent or settings.rider_view or _police_on() or world.is_run() or world.map_id == "sea")
 	guide.update_guide(dt, cp, target if show else null, settings.rider_view)
 
 # ------------------------------------------------------------------ events
@@ -627,8 +655,24 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 		"ramp":
 			sfx.play("wheee", 0.9, randf_range(0.95, 1.1))
 		"land":
-			sfx.play("land", 0.8)
-			sfx.play("snare", 0.25)
+			if world.map_id == "sea":
+				sfx.play("splash", 0.9)
+				effects.splash(pos, Color(0.85, 0.95, 1.0))
+			else:
+				sfx.play("land", 0.8)
+				sfx.play("snare", 0.25)
+		"gate":
+			sfx.play("ding", 0.8, 1.0 + 0.08 * float(data))
+			effects.sparkle(pos)
+			hud.message = "Gate %d of 5!" % (int(data) + 0)
+			hud.message_time = 1.4
+		"trail":
+			sfx.play("wheee", 0.9)
+			sfx.play("star", 0.8, 1.2)
+			effects.confetti(pos, 140)
+			settings.total_stars += int(data)
+			hud.message = "All 5 gates! +%d stars" % int(data)
+			hud.message_time = 3.0
 		"push":
 			var key: String = data.key
 			var v: float = data.speed
@@ -743,7 +787,7 @@ func _on_ride(kind: String) -> void:
 
 ## Delivery jobs are a town game mode, like police chase.
 func _apply_delivery() -> void:
-	var on := settings.delivery_mode and not world.is_run() and delivery.can_play()
+	var on := settings.delivery_mode and not world.is_run() and world.map_id != "sea" and delivery.can_play()
 	if on and not delivery.active:
 		delivery.start()
 	elif not on and delivery.active:
@@ -855,6 +899,18 @@ func _on_setting_changed(what: String) -> void:
 			_apply_audio_settings()
 		"locked":
 			sfx.play("horn_beep", 0.5, 0.8)
+		"newmap":
+			# a fresh random layout: same map, new roads, houses and hills
+			sfx.play("wheee", 0.7)
+			settings.map_seed = randi_range(100, 999999)
+			settings.save()
+			skip_picker = true
+			get_tree().reload_current_scene.call_deferred()
+		"boat":
+			sfx.play("click", 0.5)
+			if world.map_id == "sea":
+				_build_car()
+				engine.set_kind(settings.engine_for_car())
 		"quality":
 			# scenery density changes with quality, so start the map again
 			sfx.play("click", 0.5)
@@ -868,7 +924,7 @@ func _on_setting_changed(what: String) -> void:
 			_update_camera(1.0, true)
 			sfx.play("click", 0.5)
 		"fuel":
-			fuel.enabled = settings.fuel_on
+			fuel.enabled = settings.fuel_on and not car.water
 			fuel.level = 1.0
 			sfx.play("click", 0.5)
 		"delivery":

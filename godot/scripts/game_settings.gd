@@ -27,6 +27,10 @@ var quality := -1
 var auto_level := 1
 ## Which map: "town", "seaside", "dunes", "safari" or "jungle".
 var map := "town"
+## Open worlds are laid out from this number; "New town" picks a fresh one (7 = the original).
+var map_seed := 7
+## On the Open Sea: "jetski" or "boat".
+var boat_id := "jetski"
 ## Fuel: the tank starts full and slowly empties; fuel stations fill it up.
 var fuel_on := true
 ## Maths game: answers float on the map instead of stars.
@@ -71,9 +75,9 @@ func load_settings() -> void:
 	quality = cf.get_value("s", "quality", quality)
 	auto_level = cf.get_value("s", "auto_level", auto_level)
 	map = cf.get_value("s", "map", map)
-	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
+	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id"]:
 		set(k, cf.get_value("s", k, get(k)))
-	if not map in ["town", "seaside", "dunes", "safari", "jungle"]:
+	if not map in ["town", "seaside", "dunes", "safari", "jungle", "sea"]:
 		map = "town"
 
 func save() -> void:
@@ -81,7 +85,7 @@ func save() -> void:
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
 			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level",
 			"delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on",
-			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables"]:
+			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 
@@ -102,6 +106,8 @@ func is_unlocked(car: Dictionary) -> bool:
 func engine_for_car() -> String:
 	if engine_sound != "auto":
 		return engine_sound
+	if map == "sea":
+		return GameData.boat_by_id(boat_id).engine
 	if police_mode:
 		return "car"
 	return GameData.car_by_id(car_id).engine

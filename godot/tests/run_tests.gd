@@ -31,6 +31,8 @@ func _init():
 	test_theme_park()
 	test_delivery()
 	test_new_maps()
+	test_new_town()
+	test_sea()
 	print("FAILURES: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -458,3 +460,76 @@ func test_new_maps():
 			if w.blocked(st.pos.x, st.pos.y, 1.5):
 				blocked += 1
 		check(blocked == 0, "every star is reachable")
+
+
+## "New town": other layout numbers must still give a sound map.
+func test_new_town():
+	for sd in [12345, 777, 424242]:
+		print("new town layout ", sd)
+		var w := World.new()
+		root.add_child(w)
+		w.generate(sd, "town")
+		check(not w.blocked(w.start_pos.x, w.start_pos.y, CarPhysics.RADIUS + 0.5), "start is free")
+		check(w.fuel_stations.size() == 4, "4 fuel stations")
+		var bad := 0
+		for r in w.ramps + w.boosters:
+			if not w.on_road(r.x, r.z):
+				bad += 1
+		check(bad == 0, "ramps and boosters on roads")
+		var doors := 0
+		for h in w.houses:
+			if w.blocked(h.door.x, h.door.y, 1.0):
+				doors += 1
+		check(doors == 0, "house doors on free road (%d houses)" % w.houses.size())
+		var on_road_blocked := 0
+		for line in w.road_lines:
+			for q in line:
+				if w.blocked(q.x, q.y, 1.0) and not w.under_fuel_canopy(q, 2.0):
+					on_road_blocked += 1
+		check(on_road_blocked == 0, "roads are clear (%d blocked)" % on_road_blocked)
+		var steep := 0.0
+		for hl in w.hills:
+			steep = maxf(steep, hl.h * PI * hl.n / (hl.b - hl.a))
+		check(steep < 0.25, "hills are gentle (steepest %.2f)" % steep)
+		check(not w.theme_park.is_empty(), "theme park is there")
+		w.queue_free()
+
+func test_sea():
+	print("open sea")
+	var w := World.new()
+	root.add_child(w)
+	w.generate(7, "sea")
+	check(w.islands.size() >= 8, "islands (%d)" % w.islands.size())
+	check(w.gate_trails.size() >= 5, "gate trails (%d)" % w.gate_trails.size())
+	check(w.ramps.size() >= 10, "ramps to jump (%d)" % w.ramps.size())
+	check(not w.blocked(w.start_pos.x, w.start_pos.y, CarPhysics.RADIUS + 1.0), "start is free")
+	var gb := 0
+	for tr in w.gate_trails:
+		for g in tr:
+			if w.blocked(g.p.x, g.p.y, 2.0):
+				gb += 1
+	check(gb == 0, "every gate is free to ride through")
+	var fx := Effects.new()
+	root.add_child(fx)
+	var ex := Extras.new()
+	root.add_child(ex)
+	ex.setup(w, fx)
+	var blocked := 0
+	for st in ex.stars:
+		if w.blocked(st.pos.x, st.pos.y, 1.5):
+			blocked += 1
+	check(blocked == 0, "every star is reachable")
+	# ride a boat through the first gate trail
+	var sf := SeaFun.new()
+	root.add_child(sf)
+	sf.setup(w)
+	var car := CarPhysics.new()
+	car.water = true
+	var got := [0]
+	sf.event.connect(func(k, _p, _d): if k == "gate" or k == "trail": got[0] += 1)
+	var tr0: Array = w.gate_trails[0]
+	for g in tr0:
+		car.x = g.p.x - g.dir.x * 1.0
+		car.z = g.p.y - g.dir.y * 1.0
+		sf.update(0.1, car)
+	check(got[0] == tr0.size(), "riding through all gates counts them (%d)" % got[0])

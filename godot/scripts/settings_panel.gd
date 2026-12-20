@@ -53,6 +53,16 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	map_b.add_theme_stylebox_override("pressed", _box_style(Color("6cc4f5")))
 	map_b.pressed.connect(func(): changed.emit("map"))
 	top.add_child(map_b)
+	# a fresh random layout for the open maps (roads, houses, hills, islands all move)
+	if settings.map in ["town", "seaside", "dunes", "sea"]:
+		var nb := Button.new()
+		nb.text = "  New town  " if settings.map == "town" else "  New map  "
+		nb.add_theme_font_size_override("font_size", 34)
+		nb.add_theme_stylebox_override("normal", _box_style(Color("b8f2a0")))
+		nb.add_theme_stylebox_override("hover", _box_style(Color("c8f7b4")))
+		nb.add_theme_stylebox_override("pressed", _box_style(Color("9ee080")))
+		nb.pressed.connect(func(): changed.emit("newmap"))
+		top.add_child(nb)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(16, 0)
 	top.add_child(gap)
@@ -170,6 +180,12 @@ func _build() -> void:
 	mb.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
 	mb.pressed.connect(func(): changed.emit("map"))
 	mode.add_child(mb)
+
+	_section("On the Open Sea, ride a")
+	var boats := _row()
+	for bt in GameData.BOATS:
+		var id: String = bt.id
+		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
 
 	_section("Garage (spend your stars)")
 	_coins_label = Label.new()

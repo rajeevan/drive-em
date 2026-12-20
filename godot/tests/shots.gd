@@ -13,6 +13,8 @@ func _init():
 	main.force_map = OS.get_environment("MAP") if OS.get_environment("MAP") != "" else "town"
 	if OS.get_environment("QUALITY") != "":
 		main.force_quality = int(OS.get_environment("QUALITY"))
+	if OS.get_environment("SEED") != "":
+		main.force_seed = int(OS.get_environment("SEED"))
 	root.add_child(main)
 	var only := OS.get_environment("SHOTS")
 	plan = [
@@ -53,6 +55,20 @@ func _init():
 		plan.append(["preview_sea", Vector2(240, -30), PI * 0.5, Vector2(0, 0.0), 40, 2.2])
 	if main.force_map == "dunes":
 		plan.append(["preview_dunes", Vector2(-200, 120), PI * 0.25, Vector2(0, 0.0), 40, 2.2])
+	if main.force_map == "sea":
+		plan = [
+			["sea_start", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+			["sea_drive", Vector2(0, -4), 0.0, Vector2(0.3, 1.0), 150],
+			["sea_gate", "gate", 0.0, Vector2(0, 0.0), 30],
+			["sea_gate_ride", "gate", 0.0, Vector2(0, 1.0), 100],
+			["sea_ramp", "ramp", 0.0, Vector2(0, 1.0), 75],
+			["sea_overview", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 6.0],
+			["preview", Vector2(0, 20), 0.0, Vector2(0, 0.5), 60, 2.2],
+			["picker", null, 0.0, Vector2(0, 0), 20],
+			["picker_boat", null, 0.0, Vector2(0, 0), 20],
+			["settings", null, 0.0, Vector2(0, 0), 20],
+			["preview_ride", Vector2(0, -4), 0.0, Vector2(0.15, 1.0), 120, 0.55],
+		]
 	if main.force_map in ["safari", "jungle"]:
 		plan = [
 			["run_start", "start", 0.0, Vector2(0, 0.0), 40],
@@ -84,11 +100,25 @@ func _process(_d):
 	var p = plan[step]
 	var n: int = p[4]
 	if f == 5:
-		if p[1] is Vector2 and not main.world.is_run():
+		if p[1] is Vector2 and not main.world.is_run() and main.world.map_id != "sea":
 			# plan spots are on the town grid: bend them like the world
 			var d0: Vector2 = main.world.warp_dir(p[1], Vector2(sin(p[2]), cos(p[2])))
 			p[1] = main.world.warp(p[1])
 			p[2] = atan2(d0.x, d0.y)
+		if p[1] is String and (p[1] == "gate" or p[1] == "ramp"):
+			var w2 = main.world
+			var at2: Vector2
+			var dir2: Vector2
+			if p[1] == "gate":
+				var g: Dictionary = w2.gate_trails[0][0]
+				dir2 = g.dir
+				at2 = g.p - dir2 * 22.0
+			else:
+				var rp: Dictionary = w2.ramps[0]
+				dir2 = Vector2(rp.dx, rp.dz)
+				at2 = Vector2(rp.x, rp.z) - dir2 * 30.0
+			p[1] = at2
+			p[2] = atan2(dir2.x, dir2.y)
 		if p[1] is String and (p[1] == "hill" or p[1] == "pothole"):
 			var w = main.world
 			var at: Vector2
@@ -111,6 +141,9 @@ func _process(_d):
 			p[1] = at
 			p[2] = atan2(dir.x, dir.y)
 		main.settings.rider_view = OS.get_environment("RIDER") == "1"
+		if OS.get_environment("BOAT") != "" and main.settings.boat_id != OS.get_environment("BOAT"):
+			main.settings.boat_id = OS.get_environment("BOAT")
+			main._build_car()
 		main.fuel.level = 0.1 if p[0] == "lowfuel" else 1.0
 		if main.park.riding and not p[0].begins_with("ride"):
 			main.park.riding = false
@@ -181,10 +214,12 @@ func _process(_d):
 				dir = (loop[(i + 1) % loop.size()] - loop[i]).normalized()
 			p[1] = at
 			p[2] = atan2(dir.x, dir.y)
-		if p[0] == "picker":
+		if p[0] == "picker" or p[0] == "picker_boat":
 			main._open_picker()
-		main.hud.visible = not p[0].begins_with("preview") and p[0] != "picker"
-		if main.picker != null and p[0] != "picker":
+			if p[0] == "picker_boat":
+				main.picker._build.call_deferred(true)
+		main.hud.visible = not p[0].begins_with("preview") and not p[0].begins_with("picker")
+		if main.picker != null and not p[0].begins_with("picker"):
 			main.picker.queue_free()
 			main.picker = null
 		if p[1] != null:

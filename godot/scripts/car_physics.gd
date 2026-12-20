@@ -36,6 +36,8 @@ var speed_scale := 1.0
 var ground_k := 1.0
 ## 1 normally; lower when the fuel tank is empty (the car just crawls along).
 var fuel_k := 1.0
+## On water (boats, jet skis): glides further and slides more in turns.
+var water := false
 var boost_time := 0.0
 var wobble := 0.0
 var bump_cooldown := 0.0
@@ -82,7 +84,7 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 	braking = false
 	if want == 0:
 		_stopped_for = 0.0
-		var f := ROLL * dt
+		var f := ROLL * (0.45 if water else 1.0) * dt
 		speed = 0.0 if absf(speed) <= f else speed - f * signf(speed)
 	elif want == gear:
 		_stopped_for = 0.0
@@ -141,10 +143,12 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 		heading += -smooth_steer * yaw * signf(speed) * dt
 
 	# drift: turning hard at speed the tyres let go a little (the look, not much extra turn)
-	drifting = not in_air and speed > DRIFT_SPEED and absf(smooth_steer) > 0.6
+	drifting = not in_air and speed > (7.0 if water else DRIFT_SPEED) and absf(smooth_steer) > 0.6
 	if drifting:
 		heading += -smooth_steer * yaw * 0.12 * dt
 	var grip := 4.0 if drifting else 16.0
+	if water:
+		grip = 2.2 if drifting else 4.5
 	var d := wrapf(heading - move_heading, -PI, PI)
 	move_heading += d * minf(1.0, dt * grip)
 	drift_angle = d

@@ -12,6 +12,9 @@ var front_wheels: Array = []
 var back_wheels: Array = []
 var paint_mats: Array = []
 var width := 2.0
+## Boats and jet skis float: they bob, lift their nose when fast and leave a wake.
+var is_boat := false
+var wake: Array = []      # CPUParticles3D: foam behind, spray at the sides
 ## Plain body materials of the newer models, recoloured directly.
 var paint_std: Array = []
 var brake_lamps: Array = []
@@ -82,6 +85,9 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 		model.scale = Vector3.ONE * (want_len / maxf(bb0.size.z, 0.1))
 		var bb1 := _model_aabb(true)
 		model.position = Vector3(-bb1.get_center().x, -bb1.position.y, -bb1.get_center().z)
+	is_boat = car.get("boat", false)
+	if is_boat:
+		_dress_boat(car)
 	if car.get("extra", "") == "icecream" and not police:
 		var ic: Node3D = load(GameData.K + "food/ice-cream.glb").instantiate()
 		ic.scale = Vector3.ONE * 2.2
@@ -139,12 +145,16 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	var bb := _model_aabb()
 	_bb = bb
 	headlights.clear(); head_lamps.clear(); neon = null; parcel = null
-	_add_headlights(bb)
+	if not is_boat:
+		_add_headlights(bb)
 	length = bb.size.z
 	width = bb.size.x
 	if want_len <= 0.0:
 		_add_lamps(bb)   # newer models have their own lamps
-	_add_smoke(bb)
+	if is_boat:
+		_add_wake(bb)
+	else:
+		_add_smoke(bb)
 	if police:
 		# the toy police car has a painted bar: our glowing one sits over it
 		_add_light_bar(bb, want_len > 0.0)
@@ -490,6 +500,15 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	pivot.position.y = car.hop
 	pivot.scale = Vector3(1.0 + 0.10 * sq, 1.0 - 0.14 * sq, 1.0 + 0.06 * sq)
 	pivot.rotation = Vector3(_pitch - atan(car.ground_slope), 0.0, _lean)
+	if is_boat:
+		# bob on the waves, nose up as it speeds along, lean more into turns
+		var fast := clampf(absf(car.speed) / CarPhysics.MAX_SPEED, 0.0, 1.0)
+		var air := car.hop > 0.3
+		pivot.position.y = car.hop + (0.0 if air else 0.12 * sin(_t * 2.3) + 0.05 * sin(_t * 3.7))
+		pivot.rotation = Vector3(-0.1 * fast + 0.03 * sin(_t * 1.9) + _pitch * 0.5, 0.0, _lean * 2.2 + 0.04 * sin(_t * 1.6))
+		for i in wake.size():
+			var pt: CPUParticles3D = wake[i]
+			pt.emitting = not air and absf(car.speed) > (1.0 if i == 0 else 5.0)
 	# lamps
 	for l in brake_lamps:
 		l.material_override = _lamp_on_red if car.braking else _lamp_off_red
@@ -497,7 +516,7 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 		l.material_override = _lamp_on_white if car.reversing() else _lamp_off_white
 	# tyre smoke while drifting
 	for s in smoke:
-		s.emitting = car.drifting
+		s.emitting = car.drifting and not is_boat
 	# flash (paint splash / car wash sparkle)
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - dt * 1.5)
@@ -512,3 +531,69 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 		(light_bar_r.material_override as StandardMaterial3D).emission_energy_multiplier = (0.2 if phase else 4.0) if on else 0.3
 		siren_light.light_energy = 3.0 if on else 0.0
 		siren_light.light_color = Color(1, 0.1, 0.1) if phase else Color(0.1, 0.3, 1)
+
+
+# ------------------------------------------------------------------ boats
+
+## Sits the hull down in the water; a jet ski gets an animal rider.
+func _dress_boat(car: Dictionary) -> void:
+	var bb := _model_aabb(true)
+	model.position.y -= bb.size.y * 0.22
+	if car.get("extra", "") == "jetski":
+		var rider: Node3D = load(GameData.K + "cube-pets/animal-dog.glb").instantiate()
+		rider.scale = Vector3.ONE * 0.62
+		rider.position = Vector3(0, bb.size.y * 0.55, -0.45)
+		pivot.add_child(rider)
+
+## White foam behind the boat and spray from the sides when it goes fast.
+func _add_wake(bb: AABB) -> void:
+	wake.clear()
+	var foam := StandardMaterial3D.new()
+	foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	foam.vertex_color_use_as_albedo = true
+	foam.albedo_texture = _puff_texture()
+	for kind in ["wake", "spray_l", "spray_r"]:
+		var p := CPUParticles3D.new()
+		var q := QuadMesh.new()
+		q.material = foam
+		p.mesh = q
+		p.local_coords = false
+		p.emitting = false
+		var grad := Gradient.new()
+		if kind == "wake":
+			q.size = Vector2(1.3, 1.3)
+			p.amount = 60
+			p.lifetime = 2.2
+			p.position = Vector3(0, 0.15, bb.position.z + 0.2)
+			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+			p.emission_box_extents = Vector3(bb.size.x * 0.35, 0.02, 0.2)
+			p.direction = Vector3(0, 0.2, -1)
+			p.spread = 20.0
+			p.initial_velocity_min = 0.5
+			p.initial_velocity_max = 1.5
+			p.gravity = Vector3.ZERO
+			var curve := Curve.new()
+			curve.add_point(Vector2(0, 0.6))
+			curve.add_point(Vector2(1, 2.4))
+			p.scale_amount_curve = curve
+			grad.set_color(0, Color(1, 1, 1, 0.85))
+			grad.set_color(1, Color(0.85, 0.95, 1.0, 0.0))
+		else:
+			var sx := -1.0 if kind == "spray_l" else 1.0
+			q.size = Vector2(0.5, 0.5)
+			p.amount = 30
+			p.lifetime = 0.7
+			p.position = Vector3(sx * bb.size.x * 0.45, 0.2, bb.position.z + bb.size.z * 0.6)
+			p.direction = Vector3(sx, 1.2, -0.6)
+			p.spread = 18.0
+			p.initial_velocity_min = 2.5
+			p.initial_velocity_max = 4.0
+			p.gravity = Vector3(0, -9.0, 0)
+			grad.set_color(0, Color(1, 1, 1, 0.9))
+			grad.set_color(1, Color(0.8, 0.95, 1.0, 0.0))
+		p.color_ramp = grad
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p)
+		wake.append(p)

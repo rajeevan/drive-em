@@ -13,7 +13,8 @@ uniform vec3 c_outside : source_color = vec3(0.45, 0.62, 0.42);
 uniform int map_mode = 0;
 // the same bend as World.warp_d(), so the lands follow the curvy roads
 uniform float warp_a = 0.0;
-uniform float warp_phase = 0.0;
+uniform vec4 warp_ph = vec4(0.0);
+uniform vec2 warp_k = vec2(1.0);
 
 varying vec3 wpos;
 
@@ -32,9 +33,8 @@ float noise(vec2 p) {
 }
 
 vec2 warp_d(vec2 p) {
-	float ph = warp_phase;
-	float dx = 0.62 * sin(p.y * 0.026 + 1.3 + ph) + 0.38 * sin(p.y * 0.049 + p.x * 0.012 + 4.0 + ph * 2.0);
-	float dz = 0.62 * sin(p.x * 0.029 + 0.4 + ph * 1.5) + 0.38 * sin(p.x * 0.044 - p.y * 0.014 + 2.2 + ph);
+	float dx = 0.62 * sin(p.y * 0.026 * warp_k.x + 1.3 + warp_ph.x) + 0.38 * sin(p.y * 0.049 * warp_k.y + p.x * 0.012 + 4.0 + warp_ph.y);
+	float dz = 0.62 * sin(p.x * 0.029 * warp_k.x + 0.4 + warp_ph.z) + 0.38 * sin(p.x * 0.044 * warp_k.y - p.y * 0.014 + 2.2 + warp_ph.w);
 	float wx = clamp((292.0 - abs(p.x)) / 45.0, 0.0, 1.0);
 	float wz = clamp((292.0 - abs(p.y)) / 45.0, 0.0, 1.0);
 	return vec2(dx * wx, dz * wz) * warp_a;
