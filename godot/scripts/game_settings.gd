@@ -25,7 +25,7 @@ var rider_view := false
 ## down by itself (auto_level) if the game runs slowly on this device.
 var quality := -1
 var auto_level := 1
-## Which map: "town", "seaside", "dunes", "safari" or "jungle".
+## Which map: one of World.MAPS.
 var map := "town"
 ## Open worlds are laid out from this number; "New town" picks a fresh one (7 = the original).
 var map_seed := 7
@@ -77,7 +77,7 @@ func load_settings() -> void:
 	map = cf.get_value("s", "map", map)
 	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id"]:
 		set(k, cf.get_value("s", k, get(k)))
-	if not map in ["town", "seaside", "dunes", "safari", "jungle", "sea"]:
+	if not map in World.MAPS:
 		map = "town"
 
 func save() -> void:

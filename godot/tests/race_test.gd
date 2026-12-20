@@ -30,6 +30,18 @@ func _init() -> void:
 		if not t.pts[i].is_finite() or not t.ups[i].is_finite():
 			check(false, "track point %d is broken" % i)
 			break
+	# picking a map saves it and the game reloads: every map must survive that
+	var gs := GameSettings.new()
+	gs.load_settings()
+	var keep := gs.map
+	for m in World.MAPS:
+		gs.map = m
+		gs.save()
+		var back := GameSettings.new()
+		back.load_settings()
+		check(back.map == m, "picking %s is remembered after the reload" % m)
+	gs.map = keep
+	gs.save()
 	_race(w, 1.0, true, "flat out with boosts")
 	_race(w, 0.55, false, "gently, no boosts")
 	print("FAILURES: ", failures)
