@@ -52,6 +52,10 @@ func _init():
 		["wride3", "wpark", 0.0, Vector2(0, 0.0), 760],
 		["wride4", "wpark", 0.0, Vector2(0, 0.0), 900],
 		["settings_view", null, 0.0, Vector2(0, 0), 20],
+		["parental_pin", null, 0.0, Vector2(0, 0), 20],
+		["parental_panel", null, 0.0, Vector2(0, 0), 20],
+		["parental_lock", null, 0.0, Vector2(0, 0), 20],
+		["grownups", null, 0.0, Vector2(0, 0), 20],
 		["pause", null, 0.0, Vector2(0, 0), 20],
 		["hill", "hill", 0.0, Vector2(0, 0.0), 30],
 		["hill_drive", "hill", 0.0, Vector2(0, 1.0), 110],
@@ -300,6 +304,22 @@ func _process(_d):
 			main._open_settings()
 		if p[0] == "pause":
 			main._open_pause()
+		if p[0] == "grownups":
+			SettingsPanel.last_tab = "Grown-ups"
+			main._open_settings()
+		if p[0].begins_with("parental"):
+			main.parental.path = "user://parental_shot.cfg"
+			main.parental.set_pin("1234")
+			main.parental.set_limit(30)
+			if p[0] == "parental_pin":
+				main._open_parental("panel")
+			elif p[0] == "parental_panel":
+				main.parental.used = 12 * 60.0
+				main._open_parental("panel")
+				main.parental_ui._show("panel")
+			else:
+				main.parental.used = 30 * 60.0
+				main._open_parental("lock")
 		if p[0] == "settings" or p[0] == "settings2":
 			main._open_settings()
 		if p[0] == "settings2":

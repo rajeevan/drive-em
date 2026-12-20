@@ -17,6 +17,8 @@ var park: ThemePark
 var sea_fun: SeaFun
 var wpark: WaterPark
 var race: RaceGame
+var parental := Parental.new()
+var parental_ui: ParentalUI
 var _count_t := 0.0
 var pause_menu: Control
 var _ride_car := {}
@@ -75,6 +77,7 @@ var force_seed := -1
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	settings.load_settings()
+	parental.load_state()
 	if force_map != "":
 		settings.map = force_map
 	if force_quality > -2:
@@ -211,6 +214,8 @@ func _ready() -> void:
 	if not skip_picker and not no_picker:
 		_open_picker()
 	skip_picker = false
+	if parental.locked():
+		_open_parental.call_deferred("lock")
 
 ## Police chase only lives in the town.
 func _police_on() -> bool:
@@ -369,7 +374,8 @@ func _switch_zone_audio(z: int) -> void:
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
-	if _paused:
+	_tick_parental(delta)
+	if _paused or parental_ui != null:
 		# everything stands still while a menu is open; the camera still follows
 		# the settings (zoom, view) so you can see the change
 		engine.update(dt, 0.0, 0.0, 0.0)
@@ -506,6 +512,47 @@ func _process(delta: float) -> void:
 	if _save_timer < 0.0:
 		_save_timer = 20.0
 		settings.save()
+
+# ------------------------------------------------------------------ parental play-time limit
+
+func _tick_parental(delta: float) -> void:
+	match parental.tick(delta):
+		"5":
+			hud.message = "5 minutes left!"
+			hud.message_time = 3.0
+			sfx.play("ding", 0.7)
+		"1":
+			hud.message = "1 minute left!"
+			hud.message_time = 3.0
+			sfx.play("ding", 0.7)
+		"up":
+			_open_parental("lock")
+
+func _open_parental(m: String) -> void:
+	if parental_ui != null:
+		return
+	if m == "lock":
+		sfx.play("victory", 0.6)
+		engine.update(0.0, 0.0, 0.0, 0.0)
+	parental_ui = ParentalUI.new()
+	ui_layer.add_child(parental_ui)
+	parental_ui.setup(parental, m)
+	parental_ui.closed.connect(_close_parental)
+	parental_ui.exit_game.connect(_quit_game)
+	hud.visible = false
+
+func _close_parental() -> void:
+	if parental_ui == null:
+		return
+	parental_ui.queue_free()
+	parental_ui = null
+	sfx.play("close", 0.6)
+	if parental.locked():
+		_open_parental.call_deferred("lock")
+		return
+	if panel == null and picker == null and pause_menu == null:
+		_paused = false
+		hud.visible = true
 
 ## The race track: the car rides the track; the dial steers across it and sets the speed.
 func _race_step(dt: float, delta: float) -> void:
@@ -1122,6 +1169,7 @@ func _close_confirm() -> void:
 
 func _quit_game() -> void:
 	settings.save()
+	parental.save()
 	get_tree().quit()
 
 # ------------------------------------------------------------------ settings
@@ -1151,6 +1199,9 @@ func _close_settings() -> void:
 
 func _on_setting_changed(what: String) -> void:
 	match what:
+		"parental":
+			sfx.play("click", 0.6)
+			_open_parental("panel")
 		"car", "colour":
 			if settings.police_mode:
 				_set_police(false)
@@ -1234,7 +1285,12 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			# back always goes one step out: picker/menus close, and in the game
 			# it opens the pause menu (where you can leave the game)
-			if picker != null:
+			if parental_ui != null:
+				if parental_ui.mode == "panel":
+					_close_parental()
+				elif parental_ui.mode != "lock":
+					parental_ui._on_key("back")
+			elif picker != null:
 				_on_map_picked(settings.map)
 			elif _confirm_box != null:
 				_close_confirm()
@@ -1246,6 +1302,7 @@ func _notification(what: int) -> void:
 				_open_pause()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
 			settings.save()
+			parental.save()
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			settings.save()
 

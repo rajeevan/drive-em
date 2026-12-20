@@ -370,6 +370,9 @@ func _build() -> void:
 	_slider("Music", settings.music_volume, func(v): settings.music_volume = v; changed.emit("volume"))
 
 	_page("Grown-ups")
+	_section("Parental controls")
+	var pc := _row()
+	_toggle(pc, "Play time limit and PIN", func(): return false, func(): changed.emit("parental"))
 	_section("For grown-ups")
 	var par := _row()
 	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
