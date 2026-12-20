@@ -44,6 +44,10 @@ func _init():
 		["delivery", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 1.8],
 		["picker", null, 0.0, Vector2(0, 0), 20],
 		["settings2", null, 0.0, Vector2(0, 0), 20],
+		["hill", "hill", 0.0, Vector2(0, 0.0), 30],
+		["hill_drive", "hill", 0.0, Vector2(0, 1.0), 110],
+		["pothole", "pothole", 0.0, Vector2(0, 0.0), 30],
+		["roads_high", Vector2(-80, -40), 0.0, Vector2(0, 0.0), 30, 3.0],
 	]
 	if main.force_map == "seaside":
 		plan.append(["preview_sea", Vector2(240, -30), PI * 0.5, Vector2(0, 0.0), 40, 2.2])
@@ -80,6 +84,32 @@ func _process(_d):
 	var p = plan[step]
 	var n: int = p[4]
 	if f == 5:
+		if p[1] is Vector2 and not main.world.is_run():
+			# plan spots are on the town grid: bend them like the world
+			var d0: Vector2 = main.world.warp_dir(p[1], Vector2(sin(p[2]), cos(p[2])))
+			p[1] = main.world.warp(p[1])
+			p[2] = atan2(d0.x, d0.y)
+		if p[1] is String and (p[1] == "hill" or p[1] == "pothole"):
+			var w = main.world
+			var at: Vector2
+			var dir: Vector2
+			if p[1] == "hill":
+				var hl: Dictionary = w.hills[0]
+				var a: float = hl.a - 14.0
+				var q := Vector2(hl.r - 2.5, a) if hl.v else Vector2(a, hl.r + 2.5)
+				var dd := Vector2(0, 1) if hl.v else Vector2(1, 0)
+				at = w.warp(q)
+				dir = w.warp_dir(q, dd)
+			else:
+				var q2: Vector2 = w.unwarp(w.potholes[1])
+				var dd2 := Vector2(1, 0)
+				for r in World.ROADS:
+					if absf(q2.x - r) < 5.0:
+						dd2 = Vector2(0, 1)
+				at = w.warp(q2 - dd2 * 10.0)
+				dir = w.warp_dir(q2, dd2)
+			p[1] = at
+			p[2] = atan2(dir.x, dir.y)
 		main.settings.rider_view = OS.get_environment("RIDER") == "1"
 		main.fuel.level = 0.1 if p[0] == "lowfuel" else 1.0
 		if main.park.riding and not p[0].begins_with("ride"):

@@ -104,8 +104,10 @@ func _ready() -> void:
 	add_child(park)
 	park.setup(world)
 	park.event.connect(_on_ride)
-	car.x = 0.0
-	car.z = -4.0
+	car.x = world.start_pos.x
+	car.z = world.start_pos.y
+	car.heading = atan2(world.start_dir.x, world.start_dir.y)
+	car.move_heading = car.heading
 	if world.is_run():
 		var f: Dictionary = world.finish
 		var d: Vector2 = f.dir
@@ -472,15 +474,15 @@ func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
 ## with the car, or City Rider (low and close behind the car, seeing far ahead).
 func _update_camera(dt: float, snap := false) -> void:
 	var z := clampf(settings.zoom, 0.5, 3.0)
-	var target := Vector3(car.x, car.hop * 0.3, car.z)
+	var target := Vector3(car.x, car.ground_h + (car.hop - car.ground_h) * 0.3, car.z)
 	var height: float
 	var back: float
 	var ahead: float
 	if settings.rider_view:
 		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 5.0))
-		height = 4.2 * z
-		back = 8.5 * z
-		ahead = 14.0
+		height = 6.8 * z
+		back = 10.0 * z
+		ahead = 12.0
 	elif settings.turn_view:
 		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 4.0))
 		height = 18.0 * z

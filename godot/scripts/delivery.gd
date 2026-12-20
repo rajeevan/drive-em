@@ -167,20 +167,20 @@ func update(dt: float, car: CarPhysics) -> void:
 		_house_arrow.position.y = house.get("top", 12.0) + 1.5 + 0.8 * absf(sin(_t * 3.0))
 		_house_arrow.rotation.y = _t * 1.5
 	if state == "to_shop":
-		if cp.distance_to(world.depot.p) < RING_R:
+		if cp.distance_to(world.depot.p) < RING_R + 1.8:
 			kind = "pizza" if rng.randf() < 0.5 else "parcel"
 			house = _pick_house(cp)
 			state = "to_house"
 			_shop_ring.visible = false
 			var d: Vector2 = house.door
-			_door_ring.position = Vector3(d.x, 0, d.y)
+			_door_ring.position = Vector3(d.x, world.ground_y(d.x, d.y), d.y)
 			_door_ring.visible = true
 			var hp: Vector2 = house.p
 			_house_arrow.position = Vector3(hp.x, float(house.top) + 2.0, hp.y)
 			_house_arrow.visible = true
 			event.emit("picked", Vector3(cp.x, 1.0, cp.y), kind)
 	else:
-		if cp.distance_to(house.door) < RING_R:
+		if cp.distance_to(house.door) < RING_R + 1.8:
 			done += 1
 			var at := Vector3(house.door.x, 1.0, house.door.y)
 			state = "to_shop"

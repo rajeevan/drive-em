@@ -489,7 +489,7 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 	var sq := sin(_t * 30.0) * w
 	pivot.position.y = car.hop
 	pivot.scale = Vector3(1.0 + 0.10 * sq, 1.0 - 0.14 * sq, 1.0 + 0.06 * sq)
-	pivot.rotation = Vector3(_pitch, 0.0, _lean)
+	pivot.rotation = Vector3(_pitch - atan(car.ground_slope), 0.0, _lean)
 	# lamps
 	for l in brake_lamps:
 		l.material_override = _lamp_on_red if car.braking else _lamp_off_red

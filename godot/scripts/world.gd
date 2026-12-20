@@ -39,6 +39,12 @@ var theme_park := {}         # {rect, center, front, entrance, road_point, road_
 var depot := {}              # {p, dir}: where delivery jobs start (town only)
 var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
+var hills: Array = []        # road hills, in grid space: {r, v, a, b, n, h}
+var potholes: Array = []     # Vector2 (bent)
+var speed_bumps: Array = []  # {p, dir} (bent)
+var road_lines: Array = []   # PackedVector2Array per road, for the map
+var start_pos := Vector2(0, -4)
+var start_dir := Vector2(0, 1)
 
 var _batches := {}           # "path|chunk" -> {path, xforms: []}
 ## Every static model placed, as [path, Transform3D, flat] (used by the 2D baker).
@@ -98,7 +104,12 @@ func generate(seed_value := 7, which := "town") -> void:
 		RunTrack.new().build(self, map_id)
 		_finish()
 		return
+	# everything is laid out on a square grid first, then bent (see warp())
+	warp_on = true
+	_warp_phase = {"town": 0.0, "seaside": 1.7, "dunes": 3.1}.get(map_id, 0.0)
 	_build_ground()
+	_child_mark = get_child_count()
+	_choose_hills()
 	_build_roads()
 	if map_id == "seaside":
 		_build_sea()
@@ -109,20 +120,19 @@ func generate(seed_value := 7, which := "town") -> void:
 		_: _build_outer_ring()
 	_build_road_features()
 	_build_pickup_spots()
+	_choose_potholes()
 	# the hand-made colliders were rough circles: keep only water and the car wash,
 	# and give every model a snug one from its real shape instead
-	var keep := []
+	_bend_world()
 	# clear models out from under the fuel station canopies
 	if not fuel_stations.is_empty():
 		recorded = recorded.filter(func(r):
 			var t: Transform3D = r[1]
 			return str(r[0]).contains("road") or not under_fuel_canopy(Vector2(t.origin.x, t.origin.z), 2.5))
-	for c in colliders:
-		if c.kind in ["water", "wash"]:
-			keep.append(c)
-	colliders = keep
 	for r in recorded:
 		_place(r[0], r[1], r[2])
+	_build_road_surfaces()
+	_build_potholes()
 	_scatter_details()
 	_place_pushables()
 	_finish()
@@ -237,6 +247,10 @@ func box(x0: float, z0: float, x1: float, z1: float, tag := "") -> Collider:
 	return add_collider(Collider.box(x0, z0, x1, z1, tag))
 
 func on_road(x: float, z: float, margin := 0.0) -> bool:
+	if _warp_ready:
+		var q := unwarp(Vector2(x, z))
+		x = q.x
+		z = q.y
 	var h := ROAD_W * 0.5 + margin
 	var lo: float = ROADS[0] - h
 	var hi: float = ROADS[-1] + h
@@ -265,6 +279,8 @@ func _build_ground() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
 	mat.set_shader_parameter("map_mode", {"seaside": 1, "dunes": 2}.get(map_id, 0))
+	mat.set_shader_parameter("warp_a", WARP_A if warp_on else 0.0)
+	mat.set_shader_parameter("warp_phase", _warp_phase)
 	g.material_override = mat
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(g)
@@ -328,39 +344,6 @@ func _flat_mat(c: Color, rough := 0.7) -> StandardMaterial3D:
 # ------------------------------------------------------------------ roads
 
 func _build_roads() -> void:
-	var lo: float = ROADS[0]
-	var hi: float = ROADS[-1]
-	var s := ROAD_W
-	for ri in ROADS.size():
-		var r: float = ROADS[ri]
-		var t := lo
-		while t <= hi + 0.1:
-			var is_cross := false
-			for q in ROADS:
-				if absf(q - t) < 0.1:
-					is_cross = true
-			if not is_cross:
-				put("city-roads/road-straight", t, r, 0.0, s, 0.01, true)        # east-west
-				put("city-roads/road-straight", r, t, PI * 0.5, s, 0.01, true)   # north-south
-			t += s
-	for ix in ROADS.size():
-		for iz in ROADS.size():
-			var x: float = ROADS[ix]
-			var z: float = ROADS[iz]
-			var ex := ix == 0 or ix == ROADS.size() - 1
-			var ez := iz == 0 or iz == ROADS.size() - 1
-			if ex and ez:
-				var rot := 0.0
-				if x < 0 and z < 0: rot = PI * 0.5
-				elif x < 0 and z > 0: rot = PI
-				elif x > 0 and z > 0: rot = -PI * 0.5
-				put("city-roads/road-bend", x, z, rot, s, 0.012, true)
-			elif ez:
-				put("city-roads/road-intersection", x, z, 0.0 if z < 0 else PI, s, 0.012, true)
-			elif ex:
-				put("city-roads/road-intersection", x, z, PI * 0.5 if x < 0 else -PI * 0.5, s, 0.012, true)
-			else:
-				put("city-roads/road-crossroad", x, z, 0.0, s, 0.012, true)
 	# street lights along the town roads
 	for r in [-80.0, 0.0, 80.0]:
 		var t := -75.0
@@ -783,6 +766,11 @@ func _water(rect: Rect2) -> void:
 	var w := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = rect.size
+	if rect.size.x < 200.0:
+		pm.subdivide_width = int(rect.size.x / 6.0)
+		pm.subdivide_depth = int(rect.size.y / 6.0)
+	else:
+		w.set_meta("no_warp", true)   # the open sea: far enough out not to bend
 	w.mesh = pm
 	w.position = Vector3(rect.get_center().x, 0.08, rect.get_center().y)
 	var mat := ShaderMaterial.new()
@@ -894,6 +882,8 @@ func _build_road_features() -> void:
 	for i in range(slots.size() - 1, 0, -1):
 		var j := rng.randi() % (i + 1)
 		var tmp = slots[i]; slots[i] = slots[j]; slots[j] = tmp
+	# keep road features off the hills
+	slots = slots.filter(func(sp): return not _on_hill_road(Vector2(sp.x, sp.z), 10.0))
 	# keep the road in front of the theme park gate clear
 	if not theme_park.is_empty():
 		slots = slots.filter(func(sp): return Vector2(sp.x, sp.z).distance_to(theme_park.road_point) > 25.0)
@@ -1037,6 +1027,9 @@ func random_star_spot(avoid: Array) -> Vector2:
 			var r: float = pick(ROADS)
 			var t := range_f(ROADS[0], ROADS[-1])
 			p = Vector2(r, t) if rng.randf() < 0.5 else Vector2(t, r)
+			if _hill_plain(p) > 0.0:
+				continue
+			p = warp(p)
 		else:
 			p = Vector2(range_f(-HALF + 10, HALF - 10), range_f(-HALF + 10, HALF - 10))
 		if absf(p.x) < 15.0 and absf(p.y) < 15.0:
@@ -1044,7 +1037,7 @@ func random_star_spot(avoid: Array) -> Vector2:
 		if blocked(p.x, p.y, 3.0) or _near_any(p, avoid, 30.0):
 			continue
 		return p
-	return Vector2(ROADS[1], range_f(-200, 200))
+	return warp(Vector2(ROADS[1], range_f(-200, 200)))
 
 # ------------------------------------------------------------------ collision grid
 
@@ -1104,6 +1097,11 @@ func add_model(key: String, x: float, z: float, rot: float, s: float, y := 0.0, 
 ## The spot on the nearest town road, on the side nearest to p (where you stop to
 ## deliver to a house).
 func road_door(p: Vector2) -> Vector2:
+	if _warp_ready:
+		return warp(_road_door_plain(unwarp(p)))
+	return _road_door_plain(p)
+
+func _road_door_plain(p: Vector2) -> Vector2:
 	var best := Vector2.ZERO
 	var bd := INF
 	for r in ROADS:
@@ -1233,10 +1231,9 @@ func _place_pushables() -> void:
 		while t < 74.0:
 			if absf(t) > 9.0 and absf(absf(t) - 80.0) > 9.0 and rng.randf() < 0.45:
 				var off: float = (ROAD_W * 0.5 + 1.6) * (1.0 if rng.randf() < 0.5 else -1.0)
-				if rng.randf() < 0.5:
-					_try_push(pick(town), t + range_f(-2, 2), r + off)
-				else:
-					_try_push(pick(town), r + off, t + range_f(-2, 2))
+				var q := Vector2(t + range_f(-2, 2), r + off) if rng.randf() < 0.5 else Vector2(r + off, t + range_f(-2, 2))
+				q = warp(q)
+				_try_push(pick(town), q.x, q.y)
 			t += 9.0
 	for i in 10:
 		var r: float = pick(ROADS)
@@ -1246,10 +1243,10 @@ func _place_pushables() -> void:
 		for k in 4:
 			var key := "city-roads/construction-barrier" if k == 1 else "city-roads/construction-cone"
 			var a := t + k * 2.6
-			if along_x:
-				_try_push(key, a, r + side, 0.0)
-			else:
-				_try_push(key, r + side, a, PI * 0.5)
+			var q := Vector2(a, r + side) if along_x else Vector2(r + side, a)
+			var d := warp_dir(q, Vector2(1, 0) if along_x else Vector2(0, 1))
+			q = warp(q)
+			_try_push(key, q.x, q.y, atan2(-d.y, d.x))
 	for i in 220:
 		var p := Vector2(range_f(-HALF + 10, HALF - 10), range_f(-HALF + 10, HALF - 10))
 		match GameData.zone_at(p.x, p.y):
@@ -1263,7 +1260,7 @@ func _place_pushables() -> void:
 				if i % 5 == 0: _try_push("furniture/cardboardBoxClosed", p.x, p.y)
 
 func _try_push(key: String, x: float, z: float, rot := -999.0) -> void:
-	if _blocked_raw(x, z, 1.6):
+	if _blocked_raw(x, z, 1.6) or ground_y(x, z) > 0.05 or _near_pothole(Vector2(x, z), 2.5):
 		return
 	for p in pushables:
 		if (p.pos as Vector2).distance_to(Vector2(x, z)) < 2.5:
@@ -1282,7 +1279,9 @@ func push_radius(key: String, s: float) -> float:
 
 func zone_at(x: float, z: float) -> int:
 	match map_id:
-		"town": return GameData.zone_at(x, z)
+		"town":
+			var q := unwarp(Vector2(x, z)) if _warp_ready else Vector2(x, z)
+			return GameData.zone_at(q.x, q.y)
 		"seaside": return GameData.Zone.BEACH
 		"dunes": return GameData.Zone.SAFARI
 	return run_zone
@@ -1348,7 +1347,7 @@ func _scatter_details() -> void:
 	while placed < n and tries < n * 6:
 		tries += 1
 		var p := Vector2(range_f(-HALF + 6, HALF - 6), range_f(-HALF + 6, HALF - 6))
-		if on_road(p.x, p.y, 1.5) or _blocked_raw_grid(p.x, p.y, 1.5):
+		if on_road(p.x, p.y, 1.5) or _blocked_raw_grid(p.x, p.y, 1.5) or ground_y(p.x, p.y) > 0.0:
 			continue
 		var key: String = pick(small)
 		var t := Transform3D(Basis(Vector3.UP, range_f(0, TAU)) * Basis.from_scale(Vector3.ONE * range_f(2.2, 3.4)), Vector3(p.x, 0, p.y))
@@ -1360,3 +1359,486 @@ func _blocked_raw_grid(x: float, z: float, r: float) -> bool:
 		if absf(c.cx() - x) < 40.0 and absf(c.cz() - z) < 40.0 and c.penetration(x, z, r) != Vector2.ZERO:
 			return true
 	return false
+
+# ------------------------------------------------------------------ organic roads
+## The open-world maps are laid out on a square grid, then everything (roads,
+## houses, trees, ponds...) is bent by one smooth wobble, so the roads curve
+## gently and no crossing is square. Run maps are not bent.
+const WARP_A := 8.0
+var warp_on := false
+var _warp_ready := false     # true once bent: lookups like on_road() unbend first
+var _warp_phase := 0.0
+var _child_mark := 0
+
+## How far the grid point p moves when the world is bent.
+func warp_d(p: Vector2) -> Vector2:
+	if not warp_on:
+		return Vector2.ZERO
+	var ph := _warp_phase
+	var dx := 0.62 * sin(p.y * 0.026 + 1.3 + ph) + 0.38 * sin(p.y * 0.049 + p.x * 0.012 + 4.0 + ph * 2.0)
+	var dz := 0.62 * sin(p.x * 0.029 + 0.4 + ph * 1.5) + 0.38 * sin(p.x * 0.044 - p.y * 0.014 + 2.2 + ph)
+	# fade out at the edge, so the fence (and the sea shore) stay put
+	var wx := clampf((HALF - 8.0 - absf(p.x)) / 45.0, 0.0, 1.0)
+	var wz := clampf((HALF - 8.0 - absf(p.y)) / 45.0, 0.0, 1.0)
+	if map_id == "seaside" and p.x > 0.0:
+		wx = minf(wx, clampf((252.0 - p.x) / 16.0, 0.0, 1.0))
+	return Vector2(dx * wx, dz * wz) * WARP_A
+
+## Grid space -> the bent world.
+func warp(p: Vector2) -> Vector2:
+	return p + warp_d(p)
+
+## The bent world -> grid space.
+func unwarp(p: Vector2) -> Vector2:
+	if not warp_on:
+		return p
+	var q := p
+	for i in 6:
+		q = p - warp_d(q)
+	return q
+
+## A direction d at grid point p, after bending.
+func warp_dir(p: Vector2, d: Vector2) -> Vector2:
+	d = d.normalized()
+	return (warp(p + d) - warp(p - d)).normalized()
+
+func _warp_xform(t: Transform3D) -> Transform3D:
+	var p := Vector2(t.origin.x, t.origin.z)
+	var xa := Vector2(t.basis.x.x, t.basis.x.z)
+	if xa.length() < 1e-4:
+		xa = Vector2(1, 0)
+	var nd := warp_dir(p, xa)
+	var delta := atan2(-nd.y, nd.x) - atan2(-xa.y, xa.x)
+	var q := warp(p)
+	return Transform3D(Basis(Vector3.UP, delta) * t.basis, Vector3(q.x, t.origin.y, q.y))
+
+func _warp_spot(sp: Dictionary) -> void:
+	var p := Vector2(sp.x, sp.z)
+	var q := warp(p)
+	sp.x = q.x
+	sp.z = q.y
+	if sp.has("dx"):
+		var d := warp_dir(p, Vector2(sp.dx, sp.dz))
+		sp.dx = d.x
+		sp.dz = d.y
+
+## A mesh placed in grid space, rebuilt vertex by vertex in the bent world.
+func _warp_mesh_instance(mi: MeshInstance3D) -> void:
+	var src: Mesh = mi.mesh
+	if src == null:
+		return
+	var xf := mi.transform
+	var nb := xf.basis.inverse().transposed()
+	var out := ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arr := src.surface_get_arrays(si)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i in verts.size():
+			var v: Vector3 = xf * verts[i]
+			var w := warp(Vector2(v.x, v.z))
+			verts[i] = Vector3(w.x, v.y, w.y)
+		arr[Mesh.ARRAY_VERTEX] = verts
+		var norms = arr[Mesh.ARRAY_NORMAL]
+		if norms is PackedVector3Array:
+			var nn: PackedVector3Array = norms
+			for i in nn.size():
+				nn[i] = (nb * nn[i]).normalized()
+			arr[Mesh.ARRAY_NORMAL] = nn
+		arr[Mesh.ARRAY_TANGENT] = null
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mi.mesh = out
+	mi.transform = Transform3D.IDENTITY
+
+## Bends everything that was laid out on the grid.
+func _bend_world() -> void:
+	for i in recorded.size():
+		recorded[i][1] = _warp_xform(recorded[i][1])
+	var keep := []
+	for c in colliders:
+		if not c.kind in ["water", "wash"]:
+			continue
+		var cc := warp(Vector2(c.cx(), c.cz()))
+		var w: float = c.x1 - c.x0
+		var h: float = c.z1 - c.z0
+		if c.r > 0.0:
+			keep.append(Collider.circle(cc.x, cc.y, c.r, c.kind))
+		elif w > 14.0 and w < 200.0 and h > 14.0:
+			# a big pond box: bent, it's no longer a box, so fill it with circles
+			var x: float = c.x0 + 3.0
+			while x <= c.x1 - 2.9:
+				var z: float = c.z0 + 3.0
+				while z <= c.z1 - 2.9:
+					var q := warp(Vector2(x, z))
+					keep.append(Collider.circle(q.x, q.y, 3.6, c.kind))
+					z += 4.5
+				x += 4.5
+		else:
+			var dd := cc - Vector2(c.cx(), c.cz())
+			keep.append(Collider.box(c.x0 + dd.x, c.z0 + dd.y, c.x1 + dd.x, c.z1 + dd.y, c.kind))
+	colliders = keep
+	for sp in ramps: _warp_spot(sp)
+	for sp in boosters: _warp_spot(sp)
+	for sp in puddles: _warp_spot(sp)
+	if not car_wash.is_empty():
+		_warp_spot(car_wash)
+	for ap in animal_paths:
+		ap.a = warp(ap.a)
+		ap.b = warp(ap.b)
+	for i in heart_spots.size():
+		heart_spots[i] = warp(heart_spots[i])
+	for i in balloon_spots.size():
+		balloon_spots[i] = warp(balloon_spots[i])
+	for wd in wanderers:
+		var home: Rect2 = wd.home
+		home.position += warp_d(home.get_center())
+		wd.home = home
+	if not theme_park.is_empty():
+		var tp := theme_park
+		tp.plain_center = tp.center
+		tp.plain_front = tp.front
+		tp.road_dir = warp_dir(tp.road_point, tp.road_dir)
+		tp.front = warp_dir(tp.entrance, tp.front)
+		tp.center = warp(tp.center)
+		tp.entrance = warp(tp.entrance)
+		tp.road_point = warp(tp.road_point)
+	if not depot.is_empty():
+		depot.dir = warp_dir(depot.p, depot.dir)
+		depot.p = warp(depot.p)
+	for st in fuel_stations:
+		st.dir = warp_dir(st.p, st.dir)
+		st.p = warp(st.p)
+	for i in water_areas.size():
+		var wa = water_areas[i]
+		if wa is Rect2:
+			var r2: Rect2 = wa
+			r2.position += warp_d(r2.get_center())
+			water_areas[i] = r2
+		else:
+			wa.c = warp(wa.c)
+	for i in range(_child_mark, get_child_count()):
+		var ch := get_child(i)
+		if ch is MeshInstance3D and not ch.has_meta("no_warp"):
+			_warp_mesh_instance(ch)
+	start_dir = warp_dir(Vector2(0, -4), Vector2(0, 1))
+	start_pos = warp(Vector2(0, -4))
+	_warp_ready = true
+
+# ------------------------------------------------------------------ road hills & potholes
+
+const HILL_SKIRT := 3.5      # the grassy slope beside a raised road
+const WALK := 1.5            # pavement each side of the road
+
+## Picks some road stretches outside town that rise and fall (in grid space).
+func _choose_hills() -> void:
+	var segs := []
+	for r in ROADS:
+		for k in ROADS.size() - 1:
+			var a: float = ROADS[k]
+			var b: float = ROADS[k + 1]
+			if absf(r) <= 80.0 and absf(a) <= 80.0 and absf(b) <= 80.0:
+				continue   # the town middle stays flat (street lamps, benches)
+			for v in [false, true]:
+				segs.append({"r": r, "v": v, "a": a, "b": b})
+	for i in range(segs.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var tmp = segs[i]; segs[i] = segs[j]; segs[j] = tmp
+	var used := {}
+	for sg in segs:
+		if hills.size() >= 10:
+			break
+		# not two hills on the same road next to each other
+		var key := "%s|%d" % [sg.v, int(sg.r)]
+		var near := false
+		for o in used.get(key, []):
+			if absf(o - sg.a) < 100.0:
+				near = true
+		if near:
+			continue
+		used[key] = used.get(key, []) + [sg.a]
+		var a: float = sg.a + ROAD_W * 0.5 + 6.0
+		var b: float = sg.b - ROAD_W * 0.5 - 6.0
+		var hl := {"r": sg.r, "v": sg.v, "a": a, "b": b, "n": 1 if rng.randf() < 0.5 else 2,
+			"h": range_f(1.4, 2.0)}
+		hills.append(hl)
+		# keep trees and things off the slopes (thrown away before the real colliders)
+		var w := ROAD_W * 0.5 + WALK + HILL_SKIRT + 1.0
+		if sg.v:
+			box(sg.r - w, a, sg.r + w, b, "hill")
+		else:
+			box(a, sg.r - w, b, sg.r + w, "hill")
+
+## Height of the ground at grid point q (road hills and their slopes).
+func _hill_plain(q: Vector2) -> float:
+	for hl in hills:
+		var along: float = q.y if hl.v else q.x
+		var across: float = absf((q.x if hl.v else q.y) - hl.r)
+		if along <= hl.a or along >= hl.b:
+			continue
+		var top := ROAD_W * 0.5 + WALK
+		if across > top + HILL_SKIRT:
+			continue
+		var t: float = (along - hl.a) / (hl.b - hl.a)
+		var s := sin(PI * t * float(hl.n))
+		var h: float = hl.h * s * s
+		if across > top:
+			var k := 1.0 - (across - top) / HILL_SKIRT
+			h *= k * k * (3.0 - 2.0 * k)
+		return h
+	return 0.0
+
+## Height of the ground under (x, z) in the world (0 except on road hills).
+func ground_y(x: float, z: float) -> float:
+	if hills.is_empty():
+		return 0.0
+	return _hill_plain(unwarp(Vector2(x, z)) if _warp_ready else Vector2(x, z))
+
+## True when grid point q is on (or within margin of) a hilly stretch of road.
+func _on_hill_road(q: Vector2, margin: float) -> bool:
+	for hl in hills:
+		var along: float = q.y if hl.v else q.x
+		var across: float = absf((q.x if hl.v else q.y) - hl.r)
+		if along > hl.a - margin and along < hl.b + margin and across < ROAD_W * 0.5 + WALK + HILL_SKIRT:
+			return true
+	return false
+
+## Potholes (and a few speed bumps in town) on flat bits of road, in grid space.
+var _plain_potholes: Array = []
+var _plain_bumps: Array = []
+
+func _choose_potholes() -> void:
+	var tries := 0
+	while _plain_potholes.size() < 26 and tries < 2000:
+		tries += 1
+		var r: float = pick(ROADS)
+		var k := rng.randi() % (ROADS.size() - 1)
+		var a: float = ROADS[k]
+		# between the feature spots (a quarter, half and three quarters along)
+		var f: float = pick([0.13, 0.37, 0.63, 0.87]) + range_f(-0.03, 0.03)
+		var along: float = a + 80.0 * f
+		var across := range_f(1.2, 3.2) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var v := rng.randf() < 0.5
+		var q := Vector2(r + across, along) if v else Vector2(along, r + across)
+		if _on_hill_road(q, 4.0) or absf(q.x) < 20.0 and absf(q.y) < 20.0:
+			continue
+		var close := false
+		for o in _plain_potholes:
+			if (o as Vector2).distance_to(q) < 30.0:
+				close = true
+		if close:
+			continue
+		_plain_potholes.append(q)
+	# speed bumps on the town roads
+	for r in [-80.0, 0.0, 80.0]:
+		for along in [-40.0 + 10.0, 40.0 - 10.0]:
+			if rng.randf() < 0.55:
+				var v := rng.randf() < 0.5
+				_plain_bumps.append({"p": Vector2(r, along) if v else Vector2(along, r), "v": v})
+
+func _near_pothole(p: Vector2, d: float) -> bool:
+	for q in potholes:
+		if (q as Vector2).distance_to(p) < d:
+			return true
+	return false
+
+## Dark patches with a crumbly rim; driving over one gives a little bump.
+func _build_potholes() -> void:
+	if _plain_potholes.is_empty() and _plain_bumps.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dark := Color("3b3a3f")
+	var rim := Color("8d8a86")
+	for q in _plain_potholes:
+		var c := warp(q)
+		potholes.append(c)
+		var n := 11
+		var radii := []
+		for i in n:
+			radii.append(range_f(0.75, 1.25))
+		var sx := range_f(1.0, 1.5)
+		var rot := range_f(0, TAU)
+		for i in n:
+			var a0 := rot + i * TAU / n
+			var a1 := rot + (i + 1) * TAU / n
+			var r0: float = radii[i]
+			var r1: float = radii[(i + 1) % n]
+			var p0 := c + Vector2(cos(a0) * sx, sin(a0)) * r0
+			var p1 := c + Vector2(cos(a1) * sx, sin(a1)) * r1
+			var o0 := c + Vector2(cos(a0) * sx, sin(a0)) * (r0 + 0.28)
+			var o1 := c + Vector2(cos(a1) * sx, sin(a1)) * (r1 + 0.28)
+			_tri(st, Vector3(c.x, 0.12, c.y), Vector3(p1.x, 0.12, p1.y), Vector3(p0.x, 0.12, p0.y), dark)
+			_tri(st, Vector3(p0.x, 0.115, p0.y), Vector3(p1.x, 0.115, p1.y), Vector3(o1.x, 0.115, o1.y), rim)
+			_tri(st, Vector3(p0.x, 0.115, p0.y), Vector3(o1.x, 0.115, o1.y), Vector3(o0.x, 0.115, o0.y), rim)
+		add_bump(c, 1.1)
+	# speed bumps: striped humps right across the road
+	var yel := Color("f2c14e")
+	var blk := Color("2f2f36")
+	for sb in _plain_bumps:
+		var q: Vector2 = sb.p
+		var along := Vector2(0, 1) if sb.v else Vector2(1, 0)
+		var across := Vector2(1, 0) if sb.v else Vector2(0, 1)
+		var c := warp(q)
+		var dir := warp_dir(q, along)
+		speed_bumps.append({"p": c, "dir": dir})
+		var steps := 10
+		for k in steps:
+			var w0 := -ROAD_W * 0.5 + ROAD_W * k / steps
+			var w1 := -ROAD_W * 0.5 + ROAD_W * (k + 1) / steps
+			var col := yel if k % 2 == 0 else blk
+			# a rounded hump: 5 slats from front to back
+			for j in 5:
+				var u0 := -0.7 + 1.4 * j / 5.0
+				var u1 := -0.7 + 1.4 * (j + 1) / 5.0
+				var y0 := 0.1 + 0.16 * cos(u0 / 0.7 * PI * 0.5)
+				var y1 := 0.1 + 0.16 * cos(u1 / 0.7 * PI * 0.5)
+				var a := warp(q + across * w0 + along * u0)
+				var b := warp(q + across * w1 + along * u0)
+				var cc := warp(q + across * w1 + along * u1)
+				var d := warp(q + across * w0 + along * u1)
+				_quad_up(st, Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(cc.x, y1, cc.y), Vector3(d.x, y1, d.y), col)
+		for k in 5:
+			var pp := warp(q + across * (-ROAD_W * 0.4 + ROAD_W * 0.8 * k / 4.0))
+			add_bump(pp, 1.0)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## A triangle whose face points up (vertices in any order).
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
+	if (b - a).cross(c - a).y > 0.0:
+		var t := b; b = c; c = t
+	for v in [a, b, c]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+func _quad_up(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
+	_tri(st, a, b, c, col)
+	_tri(st, a, c, d, col)
+
+# ------------------------------------------------------------------ road surfaces
+
+## Asphalt, pavements, painted lines and the slopes beside road hills, all built
+## along the bent grid (so they follow the same curves as everything else).
+func _build_road_surfaces() -> void:
+	var lo: float = ROADS[0]
+	var hi: float = ROADS[-1]
+	var hw := ROAD_W * 0.5
+	var road := SurfaceTool.new()
+	road.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var walk := SurfaceTool.new()
+	walk.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paint := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var slope := SurfaceTool.new()
+	slope.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var white := Color(0.95, 0.95, 0.92)
+	for r in ROADS:
+		for v in [false, true]:
+			_strip(road, r, v, lo - hw, hi + hw, -hw, hw, 0.06, Color.WHITE)
+			_strip(walk, r, v, lo - hw - WALK, hi + hw + WALK, -hw - WALK, hw + WALK, 0.03, Color.WHITE)
+			var line := PackedVector2Array()
+			var t := lo
+			while t <= hi + 0.1:
+				line.append(warp(Vector2(r, t) if v else Vector2(t, r)))
+				t += 8.0
+			road_lines.append(line)
+			# painted lines, left out at the crossings
+			var k := 0
+			for seg in ROADS.size() - 1:
+				var a: float = ROADS[seg] + hw + 2.0
+				var b: float = ROADS[seg + 1] - hw - 2.0
+				var d := a
+				while d < b - 0.5:
+					var e := minf(d + 3.0, b)
+					_strip(paint, r, v, d, e, -0.13, 0.13, 0.09, white)
+					d += 6.0
+				for side in [-1.0, 1.0]:
+					_strip(paint, r, v, a, b, side * (hw - 0.55) - 0.1, side * (hw - 0.55) + 0.1, 0.09, white)
+				k += 1
+	for hl in hills:
+		for side in [-1.0, 1.0]:
+			var i0: float = side * (hw + WALK)
+			var i1: float = side * (hw + WALK + HILL_SKIRT)
+			_strip(slope, hl.r, hl.v, hl.a, hl.b, minf(i0, i1), maxf(i0, i1), 0.03, Color.WHITE, 3, true)
+	var walk_col := Color("d8c9a6") if map_id == "dunes" else Color("cfcac0")
+	_add_surface(walk, _surface_mat(walk_col, 0.03))
+	_add_surface(road, _surface_mat(Color("6e6f78"), 0.18))
+	_add_surface(paint, _surface_mat(Color.WHITE, 0.0, true))
+	_add_surface(slope, _surface_mat(Color.WHITE, 0.0, true))
+
+## Roughly the grass colour at grid point q (same lands as ground.gdshader).
+func _ground_col(q: Vector2) -> Color:
+	var c: Color
+	match map_id:
+		"dunes":
+			c = Color(0.86, 0.75, 0.53)
+		"seaside":
+			c = Color(0.50, 0.68, 0.44).lerp(Color(0.89, 0.81, 0.62), smoothstep(150.0, 235.0, q.x))
+		_:
+			match GameData.zone_at(q.x, q.y):
+				GameData.Zone.TOWN: c = Color(0.50, 0.68, 0.46)
+				GameData.Zone.CANDY: c = Color(0.86, 0.66, 0.73)
+				GameData.Zone.SAFARI: c = Color(0.74, 0.72, 0.47)
+				GameData.Zone.FARM: c = Color(0.54, 0.68, 0.40)
+				_: c = Color(0.88, 0.79, 0.60)
+			c = c.srgb_to_linear()   # the town lands are sRGB colours in the shader
+	return c * 0.97
+
+## A strip along road r (v: runs along z), from along a to b and across c0 to c1,
+## at height y above the ground (road hills lift it).
+func _strip(st: SurfaceTool, r: float, v: bool, a: float, b: float, c0: float, c1: float, y: float, col: Color, across_steps := 1, ground := false) -> void:
+	var step := 2.0
+	var n := maxi(1, ceili((b - a) / step))
+	var rows := []
+	for i in n + 1:
+		var t := lerpf(a, b, float(i) / n)
+		var row := []
+		for j in across_steps + 1:
+			var c := lerpf(c0, c1, float(j) / across_steps)
+			var q := Vector2(r + c, t) if v else Vector2(t, r + c)
+			var w := warp(q)
+			row.append([Vector3(w.x, y + _hill_plain(q), w.y), _ground_col(q) if ground else col])
+		rows.append(row)
+	for i in n:
+		for j in across_steps:
+			var p00: Vector3 = rows[i][j][0]
+			var p01: Vector3 = rows[i][j + 1][0]
+			var p10: Vector3 = rows[i + 1][j][0]
+			var p11: Vector3 = rows[i + 1][j + 1][0]
+			if ground:
+				# per-corner colours (the grass changes from land to land)
+				var cs := [rows[i][j][1], rows[i][j + 1][1], rows[i + 1][j + 1][1], rows[i + 1][j][1]]
+				var ps := [p00, p01, p11, p10]
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					var a3: Vector3 = ps[tri[0]]
+					var b3: Vector3 = ps[tri[1]]
+					var c3: Vector3 = ps[tri[2]]
+					var order: Array = tri if (b3 - a3).cross(c3 - a3).y <= 0.0 else [tri[0], tri[2], tri[1]]
+					for k in order:
+						st.set_color(cs[k])
+						st.add_vertex(ps[k])
+			else:
+				_quad_up(st, p00, p01, p11, p10, col)
+
+func _surface_mat(col: Color, wet_k: float, vcol := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/road.gdshader")
+	m.set_shader_parameter("base", col)
+	m.set_shader_parameter("grain", wet_k)
+	m.set_shader_parameter("use_vcol", vcol)
+	return m
+
+func _add_surface(st: SurfaceTool, m: Material) -> void:
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)

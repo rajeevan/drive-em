@@ -506,11 +506,11 @@ func _draw_map(s: float) -> void:
 				draw_rect(Rect2(a2, w.size * sc), Color(0.3, 0.7, 1.0), true)
 			else:
 				draw_circle(to_map.call(w.c), maxf(2.0, w.r * sc), Color(0.3, 0.7, 1.0))
-		for rr in World.ROADS:
-			var lo: float = World.ROADS[0]
-			var hi: float = World.ROADS[-1]
-			draw_line(to_map.call(Vector2(rr, lo)), to_map.call(Vector2(rr, hi)), Color(0.4, 0.42, 0.48), 3 * s)
-			draw_line(to_map.call(Vector2(lo, rr)), to_map.call(Vector2(hi, rr)), Color(0.4, 0.42, 0.48), 3 * s)
+		for line in world.road_lines:
+			var mp := PackedVector2Array()
+			for q in line:
+				mp.append(to_map.call(q))
+			draw_polyline(mp, Color(0.4, 0.42, 0.48), 3 * s)
 	else:
 		# lands
 		var zone_cols := [Color("7bd389"), Color("ffb3d9"), Color("cdd56f"), Color("9ad45f"), Color("f6e3a1")]
@@ -525,11 +525,11 @@ func _draw_map(s: float) -> void:
 				draw_rect(Rect2(a, w.size * sc), Color(0.3, 0.7, 1.0), true)
 			else:
 				draw_circle(to_map.call(w.c), maxf(2.0, w.r * sc), Color(0.3, 0.7, 1.0))
-		for rr in World.ROADS:
-			var lo: float = World.ROADS[0]
-			var hi: float = World.ROADS[-1]
-			draw_line(to_map.call(Vector2(rr, lo)), to_map.call(Vector2(rr, hi)), Color(0.4, 0.42, 0.48), 3 * s)
-			draw_line(to_map.call(Vector2(lo, rr)), to_map.call(Vector2(hi, rr)), Color(0.4, 0.42, 0.48), 3 * s)
+		for line in world.road_lines:
+			var mp := PackedVector2Array()
+			for q in line:
+				mp.append(to_map.call(q))
+			draw_polyline(mp, Color(0.4, 0.42, 0.48), 3 * s)
 	var blink := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 200.0)
 	for p in star_spots:
 		draw_circle(to_map.call(p), 4 * s, Color(1, 0.85, 0.0, blink))

@@ -23,15 +23,18 @@ func _process(_d):
 		quit(1 if fails > 0 else 0)
 		return true
 	if f == 3:
-		main.car.x = 0.0; main.car.z = 0.0; main.car.speed = 0.0
+		start = main.world.warp(Vector2.ZERO)
+		main.car.x = start.x; main.car.z = start.y; main.car.speed = 0.0
 		main.car.heading = 0.0; main.car.move_heading = 0.0
-		start = Vector2.ZERO
 	main.hud.point_dir = CASES[phase][0]
 	main.hud.point_power = 1.0
 	if f == 3 + (260 if phase == 3 else 150):
 		var moved := Vector2(main.car.x, main.car.z) - start
 		var want: Vector2 = CASES[phase][1]
-		var ok := moved.length() > 8.0 and moved.normalized().dot(want) > 0.6
+		# it got going and now heads where the finger points (it may have had to
+		# swing round a corner on the curvy roads to get there)
+		var facing := Vector2(sin(main.car.heading), cos(main.car.heading))
+		var ok := moved.length() > 8.0 and (moved.normalized().dot(want) > 0.6 or facing.dot(want) > 0.9)
 		print("  ", "ok  " if ok else "FAIL", " finger ", CASES[phase][0], " -> moved ", moved.round())
 		if not ok: fails += 1
 		phase += 1

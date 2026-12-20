@@ -8,7 +8,7 @@ signal event(kind: String, pos: Vector3, data: Variant)  # correct / wrong / rou
 
 const PER_ROUND := 10
 const ANSWERS := 4
-const HIT_R := 3.6
+const HIT_R := 4.8
 const COLOURS := [Color("f2a65a"), Color("7fb8e6"), Color("e98fa8"), Color("b79ad8")]
 
 var world: World
@@ -136,7 +136,7 @@ func _spots(n: int) -> Array:
 			continue
 		var close := false
 		for q in out:
-			if p.distance_to(q) < 8.0 - relax * 1.5:
+			if p.distance_to(q) < 11.0 - relax * 1.5:
 				close = true
 		if close:
 			continue
@@ -147,7 +147,7 @@ func _spots(n: int) -> Array:
 
 func _add_bubble(p: Vector2, value: int, col: Color) -> void:
 	var holder := Node3D.new()
-	holder.position = Vector3(p.x, 0, p.y)
+	holder.position = Vector3(p.x, world.ground_y(p.x, p.y), p.y)
 	add_child(holder)
 	var sp := Sprite3D.new()
 	sp.texture = FlatArt.bubble()

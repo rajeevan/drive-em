@@ -55,11 +55,12 @@ func _control() -> Array:
 
 func _to_world(p: Vector3) -> Vector3:
 	# park space -> world: the gate side (-z) faces info.front
-	var c: Vector2 = info.center
-	var f: Vector2 = info.front
+	# laid out on the town grid, then bent like the rest of the world
+	var c: Vector2 = info.get("plain_center", info.center)
+	var f: Vector2 = info.get("plain_front", info.front)
 	var back := -f
 	var side := Vector2(back.y, -back.x)
-	var q := c + side * p.x + back * p.z
+	var q := world.warp(c + side * p.x + back * p.z)
 	return Vector3(q.x, p.y, q.y)
 
 func _make_track() -> void:

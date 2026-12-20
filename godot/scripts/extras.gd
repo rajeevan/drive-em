@@ -8,6 +8,8 @@ signal fun(kind: String, pos: Vector3, data: Variant)
 
 const STAR_COUNT := 30
 const BOOST_TIME := 3.0
+const PICK_R := 5.5    # drive close to a star to get it, no need to hit it
+const MAGNET_R := 9.0  # stars this close drift toward the car
 
 var world: World
 var effects: Effects
@@ -77,7 +79,7 @@ func spawn_stars() -> void:
 		var p := world.random_star_spot(taken)
 		taken.append(p)
 		var holder := Node3D.new()
-		holder.position = Vector3(p.x, 0, p.y)
+		holder.position = Vector3(p.x, world.ground_y(p.x, p.y), p.y)
 		add_child(holder)
 		# a flat star that always faces the camera, floating above the ground (no ground
 		# disc or shadow, so nothing flickers on the road underneath)
@@ -351,6 +353,9 @@ func set_police(on: bool, car_x: float, car_z: float) -> void:
 # ------------------------------------------------------------------ robber AI
 
 func _robber_place_far(px: float, pz: float) -> void:
+	var pp := world.unwarp(Vector2(px, pz))
+	px = pp.x
+	pz = pp.y
 	var best := [0, 0]
 	var best_d := -1.0
 	for i in 14:
@@ -395,11 +400,15 @@ func _robber_pick_next(px: float, pz: float) -> void:
 	robber.ix = pick[0]
 	robber.iz = pick[1]
 
+## Where the robber is (it drives on the grid; this is in the bent world).
 func robber_lane_pos() -> Vector2:
 	var h: float = robber.heading
-	return Vector2(robber.x - cos(h) * 2.5, robber.z + sin(h) * 2.5)
+	return world.warp(Vector2(robber.x - cos(h) * 2.5, robber.z + sin(h) * 2.5))
 
 func _update_robber(dt: float, px: float, pz: float) -> void:
+	var pp := world.unwarp(Vector2(px, pz))
+	px = pp.x
+	pz = pp.y
 	var d := Vector2(robber.x - px, robber.z - pz).length()
 	var target := 6.0 if d > 90.0 else (10.0 if d > 45.0 else (15.0 if d < 20.0 else 12.5))
 	robber.speed += (target - robber.speed) * minf(1.0, dt * 1.5)
@@ -426,7 +435,9 @@ func _update_robber(dt: float, px: float, pz: float) -> void:
 	var lp := robber_lane_pos()
 	phys.x = lp.x
 	phys.z = lp.y
-	phys.heading = robber.heading
+	var wd := world.warp_dir(Vector2(robber.x, robber.z), Vector2(sin(robber.heading), cos(robber.heading)))
+	phys.heading = atan2(wd.x, wd.y)
+	phys.hop = world.ground_y(lp.x, lp.y)
 	phys.speed = robber.speed
 	phys.wheel_spin += robber.speed * dt / 0.48
 	robber.visual.update_visual(phys, dt)
@@ -466,7 +477,16 @@ func update(dt: float, car: CarPhysics) -> void:
 		# bob up and down and gently pulse
 		st.position.y = 1.9 + 0.35 * sin(time * 3.0 + s.phase)
 		st.scale = Vector3.ONE * (1.0 + 0.07 * sin(time * 5.0 + s.phase))
-		if cp.distance_to(s.pos) < 3.4 and car.hop < 2.5:
+		# close by is enough: the star floats toward the car, then pops
+		var sd := cp.distance_to(s.pos)
+		if sd < MAGNET_R and car.hop < 2.5:
+			var pull := 1.0 - sd / MAGNET_R
+			st.position.x = (cp.x - s.pos.x) * pull * 0.6
+			st.position.z = (cp.y - s.pos.y) * pull * 0.6
+		else:
+			st.position.x = 0.0
+			st.position.z = 0.0
+		if sd < PICK_R and car.hop < 2.5:
 			s.gone = true
 			s.node.visible = false
 			effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
@@ -481,7 +501,7 @@ func update(dt: float, car: CarPhysics) -> void:
 			booster_cd[i] -= dt
 			continue
 		var b: Dictionary = world.boosters[i]
-		if cp.distance_to(Vector2(b.x, b.z)) < 4.0 and car.speed > 1.0:
+		if cp.distance_to(Vector2(b.x, b.z)) < 5.0 and car.speed > 1.0:
 			car.boost_time = BOOST_TIME
 			booster_cd[i] = 1.5
 			fun.emit("boost", Vector3(cx, 0, cz), null)
@@ -498,7 +518,7 @@ func update(dt: float, car: CarPhysics) -> void:
 		n.position.y = 1.2 + 0.3 * sin(time * 2.5 + h.pos.x)
 		var beat := 1.0 + 0.08 * maxf(0.0, sin(time * 7.0))
 		n.scale = Vector3.ONE * 5.5 * beat
-		if cp.distance_to(h.pos) < 3.2:
+		if cp.distance_to(h.pos) < 5.0:
 			h.gone = true
 			h.back = time + 40.0
 			n.visible = false
@@ -515,7 +535,7 @@ func update(dt: float, car: CarPhysics) -> void:
 			continue
 		n.position.y = 0.4 * sin(time * 1.6 + b.phase)
 		n.rotation.z = 0.06 * sin(time * 1.1 + b.phase)
-		if cp.distance_to(b.pos) < 2.8:
+		if cp.distance_to(b.pos) < 4.6:
 			b.gone = true
 			b.back = time + 30.0
 			n.visible = false
@@ -565,6 +585,14 @@ func update(dt: float, car: CarPhysics) -> void:
 				fun.emit("ramp", Vector3(cx, 0, cz), null)
 	if on_ramp and not _airborne and car.hop < ramp_y:
 		car.ride_on(ramp_y)
+	# road hills: the car follows the ground up and down and tips with the slope
+	var gy := world.ground_y(cx, cz)
+	car.ground_h = gy
+	var fw := Vector2(sin(car.heading), cos(car.heading)) * 1.5
+	car.ground_slope = (world.ground_y(cx + fw.x, cz + fw.y) - world.ground_y(cx - fw.x, cz - fw.y)) / 3.0
+	if not on_ramp and not _airborne:
+		if car.hop < gy or (gy > 0.0 and car.hop < gy + 0.25 and car.hop_vel <= 0.5):
+			car.ride_on(gy)
 	if _airborne and car.hop <= 0.01:
 		_airborne = false
 		effects.confetti(Vector3(cx, 0, cz))

@@ -36,7 +36,7 @@ func _init():
 
 func test_start_free():
 	print("start position")
-	check(not world.blocked(0.0, -4.0, CarPhysics.RADIUS + 0.5), "start is free")
+	check(not world.blocked(world.start_pos.x, world.start_pos.y, CarPhysics.RADIUS + 0.5), "start is free")
 
 func test_stars():
 	print("stars")
@@ -129,8 +129,9 @@ func test_never_stuck():
 		var car := CarPhysics.new()
 		# random start on a road
 		var rr: float = World.ROADS[rng.randi() % World.ROADS.size()]
-		car.x = rr
-		car.z = rng.randf_range(-230, 230)
+		var sp := world.warp(Vector2(rr, rng.randf_range(-230, 230)))
+		car.x = sp.x
+		car.z = sp.y
 		car.heading = rng.randf() * TAU
 		car.move_heading = car.heading
 		var steer := 0.0
@@ -368,7 +369,7 @@ func test_maths():
 		if int(sum[1]) % 3 != 0 and int(sum[1]) % 7 != 0:
 			good = false
 	check(good, "times only uses the chosen tables")
-	m.start(Vector2(0, -4))
+	m.start(world.start_pos)
 	check(m.bubbles.size() == 4, "4 answers float on the map")
 	var apart := true
 	for b in m.bubbles:
@@ -444,7 +445,7 @@ func test_new_maps():
 		root.add_child(w)
 		w.generate(7, m)
 		check(not w.is_run(), "%s is an open world" % m)
-		check(not w.blocked(0.0, -4.0, CarPhysics.RADIUS + 0.5), "start is free")
+		check(not w.blocked(w.start_pos.x, w.start_pos.y, CarPhysics.RADIUS + 0.5), "start is free")
 		check(w.fuel_stations.size() == 4, "4 fuel stations")
 		check(w.houses.size() > 5, "houses for deliveries (%d)" % w.houses.size())
 		var fx := Effects.new()
