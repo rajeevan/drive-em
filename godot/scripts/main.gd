@@ -500,7 +500,7 @@ func _process(delta: float) -> void:
 		sfx.play("snare", 0.18, randf_range(1.3, 1.6), 0.15)
 		effects.puff(_cp3())
 	if squeal:
-		sfx.play("brake_squeak", 0.7, randf_range(0.95, 1.05), 0.4)
+		sfx.play("brake_squeak", clampf(absf(car.speed) / 14.0, 0.25, 0.6), randf_range(0.95, 1.05), 0.5)
 	if changed:
 		sfx.play("click", 0.35)
 	# reverse beeps while backing up
@@ -847,7 +847,6 @@ func _race_step(dt: float, delta: float) -> void:
 	hud.star_spots = []
 	hud.race_lap = race.lap_of_player()
 	hud.race_laps = race.laps
-	hud.underwater = race.in_water()
 	hud.race_place = race.place_of_player()
 	hud.boost_charge = race.boost_charge
 	hud.racer_spots = race.map_spots()
@@ -903,7 +902,7 @@ func _on_race(kind: String, data: Variant) -> void:
 		"water":
 			if data:
 				sfx.play("splash", 0.8)
-				hud.message = "Under the sea!"
+				hud.message = "Under the sea! Look, fish!"
 				hud.message_time = 1.8
 			else:
 				sfx.play("splash", 0.5, 1.3)
@@ -1084,7 +1083,7 @@ func _on_horn() -> void:
 func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 	match kind:
 		"star":
-			sfx.play("star", 0.8, randf_range(0.97, 1.06))
+			sfx.play("star", 0.32, randf_range(0.96, 1.08), 0.06)   # a soft little ting
 			hud.stars += 1
 			hud.star_pop = 1.0
 			var before := _unlocked_count()

@@ -41,6 +41,8 @@ var _last_speed := 0.0
 var kart_steer: Node3D     # go-kart: the steering wheel (turns with the dial)
 var kart_driver: Node3D    # go-kart: the animal, pulled sideways in turns
 var kart_flag: Node3D
+var kart_head: Node3D
+var kart_wiggle: Array = []   # [node, rest rotation, kind]: tails wag, ears flap, scarves flutter
 var _prev_fwd := Vector3.ZERO
 var _side_g := 0.0
 var _driver_roll := 0.0
@@ -73,12 +75,18 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	pivot = Node3D.new()
 	add_child(pivot)
 	var model_path: String = GameData.POLICE_MODEL if police else str(car.get("model", ""))
-	kart_steer = null; kart_driver = null; kart_flag = null
+	kart_steer = null; kart_driver = null; kart_flag = null; kart_head = null
 	if car.has("kart"):
 		model = KartModel.make(str(car.kart), car.get("kart_colour", Color.RED), int(car.get("number", 1)))
 		kart_steer = model.get_meta("steering")
 		kart_driver = model.get_meta("driver")
 		kart_flag = model.find_child("flag", true, false)
+		kart_head = model.get_meta("head")
+		kart_wiggle.clear()
+		for nm in ["tail", "ear_l", "ear_r", "scarf_end"]:
+			var n := model.find_child(nm, true, false) as Node3D
+			if n != null:
+				kart_wiggle.append([n, n.rotation, nm])
 	elif car.get("extra", "") == "bathtub" and not police:
 		model = _build_bathtub()
 	else:
@@ -693,5 +701,19 @@ func _animate_kart(car: CarPhysics, dt: float) -> void:
 	_driver_roll_v += acc * dt
 	_driver_roll += _driver_roll_v * dt
 	kart_driver.rotation = Vector3(-clampf(car.boost_time, 0.0, 1.0) * 0.12, clampf(_side_g * 0.18, -0.35, 0.35), _driver_roll)
+	if kart_head != null:
+		# look into the turn, and bob a little with the bumps
+		kart_head.rotation = Vector3(-0.05 + 0.03 * sin(_t * 9.0) * clampf(absf(car.speed) / 20.0, 0.0, 1.0), clampf(_side_g * 0.25, -0.45, 0.45), -_driver_roll * 0.6)
+	var fast := clampf(absf(car.speed) / 25.0, 0.0, 1.0)
+	for w in kart_wiggle:
+		var n: Node3D = w[0]
+		var rest: Vector3 = w[1]
+		match w[2]:
+			"tail":
+				n.rotation = rest + Vector3(0, 0, sin(_t * 7.0) * 0.35)
+			"ear_l", "ear_r":
+				n.rotation = rest + Vector3(0, (1.0 if w[2] == "ear_l" else -1.0) * (0.15 * sin(_t * 5.0) + 0.35 * fast), 0)
+			"scarf_end":
+				n.rotation = rest + Vector3(0.6 * fast + 0.15 * sin(_t * 14.0), 0, 0.2 * sin(_t * 11.0))
 	if kart_flag != null:
 		kart_flag.rotation.y = sin(_t * (6.0 + absf(car.speed) * 0.6)) * 0.35 + clampf(absf(car.speed) * 0.04, 0.0, 1.0)

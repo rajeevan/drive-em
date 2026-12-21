@@ -5,7 +5,7 @@ extends Node
 const S := "res://assets/sounds/"
 const FILES := {
 	"boing1": "oculus/boing1.wav", "boing2": "oculus/boing2.wav", "boing3": "oculus/boing3.wav", "boing4": "oculus/boing4.wav",
-	"shift": "oculus/shift.wav", "star": "oculus/star.wav", "coin": "oculus/coin.wav", "powerup": "oculus/powerup.wav",
+	"shift": "oculus/shift.wav", "star": "engine/star_soft.wav", "star_big": "oculus/star.wav", "coin": "oculus/coin.wav", "powerup": "oculus/powerup.wav",
 	"powerup2": "oculus/powerup2.wav", "victory": "oculus/victory.wav", "levelup": "oculus/levelup.wav",
 	"banjo": "oculus/banjo.wav", "banjo2": "oculus/banjo2.wav", "sheep": "oculus/sheep.wav", "pig": "oculus/pig.wav",
 	"dog": "oculus/dog.wav", "horse": "oculus/horse.wav", "laugh": "oculus/laugh.wav", "laugh2": "oculus/laugh2.wav",
@@ -14,7 +14,7 @@ const FILES := {
 	"burp": "oculus/burp.wav", "snare": "oculus/snare.wav",
 	"horn_beep": "synth/horn_beep.wav", "horn_trumpet": "synth/horn_trumpet.wav", "quack": "synth/quack.wav",
 	"moo": "synth/moo.wav", "siren_short": "synth/siren_short.wav", "reverse_beep": "synth/reverse_beep.wav",
-	"brake_squeak": "synth/brake_squeak.wav", "balloon_pop": "synth/balloon_pop.wav", "wheee": "synth/wheee.wav",
+	"brake_squeak": "engine/brake.wav", "balloon_pop": "synth/balloon_pop.wav", "wheee": "synth/wheee.wav",
 	"land": "synth/land.wav", "splash": "synth/splash.wav", "heart": "synth/heart.wav", "cluck": "synth/cluck.wav",
 	"boost": "synth/boost.wav", "caught": "synth/caught.wav",
 	"glug": "synth/glug.wav", "ding": "synth/ding.wav", "uhoh": "synth/uhoh.wav", "doorbell": "synth/doorbell.wav",
@@ -37,7 +37,7 @@ func _ready() -> void:
 		add_child(p)
 		_pool.append(p)
 	_skid = AudioStreamPlayer.new()
-	var st: AudioStreamWAV = load(S + "synth/skid.wav").duplicate()
+	var st: AudioStreamWAV = load(S + "engine/skid_kenney.wav").duplicate()
 	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	st.loop_end = int(st.get_length() * st.mix_rate) - 1
 	_skid.stream = st

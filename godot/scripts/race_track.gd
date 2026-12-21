@@ -371,7 +371,16 @@ func _smooth_frames() -> void:
 		ups = out
 	for i in count:
 		var f: Vector3 = fwds[i]
-		var r := f.cross(ups[i]).normalized()
+		var u: Vector3 = ups[i]
+		if not in_loop(i * STEP):
+			# near the ground a banked track would dip its low edge into the grass:
+			# bank only as far as the height allows
+			var flat := (Vector3.UP - f * f.dot(Vector3.UP)).normalized()
+			var ang := flat.angle_to(u)
+			var allowed := asin(clampf((pts[i].y - 0.35) / (W * 0.5 + 0.5), 0.0, 1.0))
+			if ang > allowed and ang > 0.001:
+				u = flat.slerp(u, allowed / ang).normalized()
+		var r := f.cross(u).normalized()
 		rights[i] = r
 		ups[i] = r.cross(f).normalized()
 
@@ -594,58 +603,66 @@ func _build_tunnels() -> void:
 			world.add_child(lbl)
 
 ## The underwater part: a big glass tank of water the track runs through.
+func _tp(i: int, u: float, y: float) -> Vector3:
+	var k := posmod(i, pts.size())
+	return pts[k] + rights[k] * u + ups[k] * y
+
+## A box of water that follows the track between rows i0..i1, from u0 to u1
+## across and y0 to y1 up (all its faces, so it reads as water from anywhere).
+func _water_slab(st: SurfaceTool, i0: int, i1: int, u0: float, u1: float, y0: float, y1: float) -> void:
+	var col := Color(1, 1, 1)
+	for i in range(i0, i1):
+		var j := i + 1
+		var r: Vector3 = rights[posmod(i, pts.size())]
+		var up: Vector3 = ups[posmod(i, pts.size())]
+		_quad(st, _tp(i, u0, y0), _tp(j, u0, y0), _tp(j, u0, y1), _tp(i, u0, y1), -r, col)
+		_quad(st, _tp(i, u1, y0), _tp(i, u1, y1), _tp(j, u1, y1), _tp(j, u1, y0), r, col)
+		_quad(st, _tp(i, u0, y1), _tp(j, u0, y1), _tp(j, u1, y1), _tp(i, u1, y1), up, col)
+	for e in [[i0, -1.0], [i1, 1.0]]:
+		var ii: int = e[0]
+		var f: Vector3 = fwds[posmod(ii, pts.size())] * float(e[1])
+		_quad(st, _tp(ii, u0, y0), _tp(ii, u0, y1), _tp(ii, u1, y1), _tp(ii, u1, y0), f, col)
+
+## The underwater part: the track runs through a dry glass tube with water
+## all round it, fish swimming and seaweed waving outside.
 func _build_tanks() -> void:
 	for t in tanks:
-		var a := sample(t[0])
-		var b := sample(t[1])
-		var p0: Vector3 = a[0]
-		var p1: Vector3 = b[0]
-		var mid := (p0 + p1) * 0.5
-		var along := Vector2(p1.x - p0.x, p1.z - p0.z)
-		var len := along.length() + 6.0
-		var yaw := atan2(along.x, along.y)
-		var depth := 11.0
-		var floor_y := minf(p0.y, p1.y) - 1.0
-		var tw := W + 22.0
-		var root := Node3D.new()
-		root.position = Vector3(mid.x, floor_y, mid.z)
-		root.rotation.y = yaw
-		world.add_child(root)
-		var water := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(tw, depth, len)
-		water.mesh = bm
+		var i0 := int(t[0] / STEP)
+		var i1 := int(t[1] / STEP)
+		var R := W * 0.5 + 1.6
+		var depth := 12.0
+		var side := 13.0
+		var roof := R * 0.85 + 0.7
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_water_slab(st, i0, i1, -(R + side), -(R + 0.7), -1.2, depth)
+		_water_slab(st, i0, i1, R + 0.7, R + side, -1.2, depth)
+		_water_slab(st, i0, i1, -(R + 0.7), R + 0.7, roof, depth)
 		var wm := StandardMaterial3D.new()
-		wm.albedo_color = Color(0.2, 0.6, 0.95, 0.32)
+		wm.albedo_color = Color(0.15, 0.55, 0.95, 0.42)
+		wm.vertex_color_use_as_albedo = false
 		wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		wm.roughness = 0.1
-		water.material_override = wm
-		water.position.y = depth * 0.5
-		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(water)
+		var wmi := _commit(st, wm)
+		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_build_glass_tube(t, R)
+		# white frame posts at the four corners
 		var fm := StandardMaterial3D.new()
 		fm.albedo_color = Color(0.95, 0.96, 0.98)
-		for sx in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
+		for ii in [i0, i1]:
+			for u in [-(R + side), R + side]:
 				var post := MeshInstance3D.new()
 				var pm := BoxMesh.new()
-				pm.size = Vector3(0.8, depth + 0.6, 0.8)
+				pm.size = Vector3(0.8, depth + 1.8, 0.8)
 				post.mesh = pm
 				post.material_override = fm
-				post.position = Vector3(sx * tw * 0.5, depth * 0.5, sz * len * 0.5)
-				root.add_child(post)
-			var rail := MeshInstance3D.new()
-			var rm := BoxMesh.new()
-			rm.size = Vector3(0.6, 0.6, len)
-			rail.mesh = rm
-			rail.material_override = fm
-			rail.position = Vector3(sx * tw * 0.5, depth + 0.3, 0)
-			root.add_child(rail)
-		# fish and seaweed to see on the way through
+				post.position = _tp(ii, u, depth * 0.5 - 0.3)
+				world.add_child(post)
+		# fish and seaweed outside the glass
 		var rng := world.rng
 		var fish_cols := [Color("ff7f11"), Color("ffd23f"), Color("ff6fb5"), Color("7ae582")]
-		for k in 14:
+		for k in 18:
 			var fish := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.6
@@ -657,11 +674,11 @@ func _build_tanks() -> void:
 			var fmat := StandardMaterial3D.new()
 			fmat.albedo_color = fish_cols[k % fish_cols.size()]
 			fish.material_override = fmat
-			var sx2 := (1.0 if k % 2 == 0 else -1.0) * rng.randf_range(W * 0.5 + 2.0, W * 0.5 + 9.0)
-			fish.position = Vector3(sx2, rng.randf_range(2.0, depth - 2.0), rng.randf_range(-len * 0.45, len * 0.45))
+			var u := (1.0 if k % 2 == 0 else -1.0) * rng.randf_range(R + 2.0, R + side - 1.5)
+			fish.position = _tp(rng.randi_range(i0 + 2, i1 - 2), u, rng.randf_range(1.0, depth - 2.0))
 			fish.rotation.y = rng.randf() * TAU
-			root.add_child(fish)
-		for k in 16:
+			world.add_child(fish)
+		for k in 20:
 			var weed := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
 			cm.top_radius = 0.05
@@ -674,11 +691,10 @@ func _build_tanks() -> void:
 			var wmat := StandardMaterial3D.new()
 			wmat.albedo_color = Color("2a9d55")
 			weed.material_override = wmat
-			var sx3 := (1.0 if k % 2 == 0 else -1.0) * rng.randf_range(W * 0.5 + 1.5, W * 0.5 + 10.0)
-			weed.position = Vector3(sx3, h * 0.5, rng.randf_range(-len * 0.45, len * 0.45))
+			var u := (1.0 if k % 2 == 0 else -1.0) * rng.randf_range(R + 1.5, R + side - 1.0)
+			weed.position = _tp(rng.randi_range(i0 + 1, i1 - 1), u, h * 0.5 - 1.2)
 			weed.rotation.z = rng.randf_range(-0.2, 0.2)
-			root.add_child(weed)
-		var bub := CPUParticles3D.new()
+			world.add_child(weed)
 		var bq := SphereMesh.new()
 		bq.radius = 0.15
 		bq.height = 0.3
@@ -688,18 +704,27 @@ func _build_tanks() -> void:
 		bmat.albedo_color = Color(0.85, 0.95, 1.0, 0.7)
 		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		bq.material = bmat
+		var bub := CPUParticles3D.new()
 		bub.mesh = bq
 		bub.amount = 80
 		bub.lifetime = 4.0
-		bub.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		bub.emission_box_extents = Vector3(tw * 0.5, 0.5, len * 0.5)
+		bub.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+		var bub_pts := PackedVector3Array()
+		for k in 60:
+			var u := (1.0 if k % 2 == 0 else -1.0) * rng.randf_range(R + 1.5, R + side - 1.0)
+			bub_pts.append(_tp(rng.randi_range(i0, i1), u, -0.8))
+		bub.emission_points = bub_pts
 		bub.direction = Vector3.UP
 		bub.spread = 10.0
 		bub.gravity = Vector3(0, 0.8, 0)
 		bub.initial_velocity_min = 1.0
 		bub.initial_velocity_max = 2.0
-		bub.position = Vector3(0, 0.5, 0)
-		root.add_child(bub)
+		world.add_child(bub)
+		var a := sample(t[0])
+		var root := Node3D.new()
+		root.position = a[0]
+		root.rotation.y = atan2((a[1] as Vector3).x, (a[1] as Vector3).z)
+		world.add_child(root)
 		var lbl := Label3D.new()
 		lbl.text = "UNDER THE SEA!"
 		lbl.font_size = 140
@@ -707,9 +732,56 @@ func _build_tanks() -> void:
 		lbl.pixel_size = 0.016
 		lbl.modulate = Color(0.6, 0.9, 1.0)
 		lbl.outline_modulate = Color(0.05, 0.2, 0.45)
-		lbl.position = Vector3(0, depth + 3.0, -len * 0.5)
+		lbl.position = Vector3(0, depth + 3.0, 0.0)
 		lbl.rotation.y = PI
 		root.add_child(lbl)
+
+## A see-through glass tube round the track, with white hoops, so the karts
+## drive dry through the water and you see the fish outside.
+func _build_glass_tube(t: Array, R: float) -> void:
+	var count := pts.size()
+	var seg := 18
+	var glass := SurfaceTool.new()
+	glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hoops := SurfaceTool.new()
+	hoops.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var i0 := int(t[0] / STEP)
+	var i1 := int(t[1] / STEP)
+	for i in range(i0, i1):
+		var a := i % count
+		var b := (i + 1) % count
+		for k in seg:
+			var a0 := PI * k / seg
+			var a1 := PI * (k + 1) / seg
+			var va := []
+			for pair in [[a, a0], [b, a0], [b, a1], [a, a1]]:
+				var ii: int = pair[0]
+				var ang: float = pair[1]
+				va.append(pts[ii] - ups[ii] * 0.2 + rights[ii] * cos(ang) * R + ups[ii] * sin(ang) * R * 0.85)
+			var centre: Vector3 = pts[a] + ups[a] * 1.0
+			var out: Vector3 = (((va[0] + va[2]) * 0.5) - centre).normalized()
+			_quad(glass, va[0], va[1], va[2], va[3], out, Color(1, 1, 1))
+			if i % 6 == 0:
+				# a white hoop every 6 m
+				var th := 0.6
+				var hb := []
+				for v in [va[0], va[3]]:
+					hb.append(v)
+				var f: Vector3 = fwds[a] * th
+				_quad(hoops, hb[0], hb[0] + f, hb[1] + f, hb[1], out, Color(0.95, 0.97, 1.0))
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.75, 0.92, 1.0, 0.24)
+	gm.rim_enabled = true
+	gm.rim = 0.6
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gm.roughness = 0.05
+	gm.metallic_specular = 0.9
+	var gmi := _commit(glass, gm)
+	gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hm := _mat(true, 0.4)
+	hm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_commit(hoops, hm)
 
 func _build_boost_pads() -> void:
 	var st := SurfaceTool.new()

@@ -4,14 +4,14 @@ extends RefCounted
 ## steering, and bumps bounce you back instead of stopping you dead.
 ## Heading 0 faces +Z; forward = (sin h, 0, cos h). Positive steer = right.
 
-const MAX_SPEED := 17.0
+const MAX_SPEED := 22.0
 const MAX_REVERSE := 7.0
-const ACCEL := 7.5
+const ACCEL := 9.5
 const BRAKE := 22.0
 const ROLL := 5.0
 const GEAR_PAUSE := 0.35
 const BOOST := 1.6
-const DRIFT_SPEED := 11.0
+const DRIFT_SPEED := 14.0
 ## How fast the wheel turns towards the dial (per second), and how fast it comes back to centre.
 const STEER_RATE := 4.5
 const STEER_RETURN := 9.0

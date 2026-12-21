@@ -14,12 +14,12 @@ signal event(kind: String, data: Variant)
 # kinds: count (3,2,1,0=go), lap (n), boost, pad, jump, land, loop, spiral, drop,
 #        water (true/false), bump, star, finish (place), again
 
-const TOP := 30.0          # m/s, top speed on the throttle
-const BOOST_TOP := 44.0
-const ACCEL := 11.0
+const TOP := 34.0          # m/s, top speed on the throttle
+const BOOST_TOP := 52.0
+const ACCEL := 12.5
 const SIDE_SPEED := 10.0   # how fast you slide across the track
-const BOOST_TIME := 2.2
-const PAD_TIME := 1.4
+const BOOST_TIME := 2.6
+const PAD_TIME := 1.8
 const STAR_BOOST := 0.7
 const REFILL := 9.0        # seconds for the boost button to fill up again
 const CAR_LEN := 2.8

@@ -1,27 +1,38 @@
 class_name EngineAudio
 extends Node
-## Engine sound from real recordings: idle, low and high rev loops, pitched
-## to the gearbox revs and cross-faded. Each engine type re-uses the same
-## recordings with its own pitch range and tone (filter), so a truck rumbles
-## and the sports car sings. The electric car hums.
+## Petrol engine sound made of loops recorded at different revs (a real idle
+## recording from Kenney, CC0, and loops from tools/engine_synth.py for the
+## higher revs). Only the two loops nearest the current revs play, cross-faded,
+## and each is only nudged a little in pitch, so it never sounds squeaky.
+## Easing off the throttle makes it quieter and softer (the filter closes).
+## Each engine type uses its own rev range and tone; the electric car hums.
 
 const S := "res://assets/sounds/"
-## firing frequency of each recording (Hz), measured from the files
-const F_IDLE := 45.0
-const F_LOW := 66.7
-const F_HIGH := 84.0
+## [file, revs (rpm) the loop was made at]
+const LAYERS := [
+	["engine/engine_idle_kenney.wav", 840.0],
+	["engine/engine_1500.wav", 1500.0],
+	["engine/engine_2200.wav", 2200.0],
+	["engine/engine_3000.wav", 3000.0],
+	["engine/engine_3900.wav", 3900.0],
+	["engine/engine_4900.wav", 4900.0],
+	["engine/engine_6000.wav", 6000.0],
+]
 
 var kind := "car"
 var volume := 0.8
-var _idle: AudioStreamPlayer
-var _low: AudioStreamPlayer
-var _high: AudioStreamPlayer
+var rpm_now := 840.0        # for tests
+var _players: Array = []
 var _hum: AudioStreamPlayer
 var _start: AudioStreamPlayer
 var _bus := 0
 var _lp: AudioEffectLowPassFilter
+var _cut := 7000.0
+var _cut_now := 7000.0
 var _started := 0.0
 var _active := false
+var _load := 0.0
+var _range := Vector2(850.0, 5600.0)
 
 func _ready() -> void:
 	_bus = AudioServer.bus_count
@@ -31,9 +42,8 @@ func _ready() -> void:
 	_lp = AudioEffectLowPassFilter.new()
 	_lp.cutoff_hz = 9000.0
 	AudioServer.add_bus_effect(_bus, _lp)
-	_idle = _loop("oculus/engine_idle.wav")
-	_low = _loop("oculus/engine_low.wav")
-	_high = _loop("oculus/engine_high.wav")
+	for l in LAYERS:
+		_players.append(_loop(l[0]))
 	_hum = _loop("synth/electric.wav")
 	_start = AudioStreamPlayer.new()
 	_start.stream = load(S + "oculus/engine_start.wav")
@@ -45,7 +55,7 @@ func _loop(path: String) -> AudioStreamPlayer:
 	var st: AudioStreamWAV = load(S + path).duplicate()
 	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	st.loop_begin = 0
-	st.loop_end = int(st.get_length() * st.mix_rate) - 1
+	st.loop_end = int(st.get_length() * st.mix_rate)
 	p.stream = st
 	p.bus = "Engine"
 	p.volume_db = -80.0
@@ -55,25 +65,34 @@ func _loop(path: String) -> AudioStreamPlayer:
 func set_kind(k: String) -> void:
 	kind = k
 	match kind:
-		"truck": _lp.cutoff_hz = 1800.0
-		"tractor": _lp.cutoff_hz = 2400.0
-		"sports": _lp.cutoff_hz = 12000.0
-		"electric": _lp.cutoff_hz = 9000.0
-		_: _lp.cutoff_hz = 7000.0
+		"truck":
+			_cut = 1600.0
+			_range = Vector2(650.0, 3000.0)
+		"tractor":
+			_cut = 2200.0
+			_range = Vector2(600.0, 2100.0)
+		"sports":
+			_cut = 11000.0
+			_range = Vector2(950.0, 6600.0)
+		"electric":
+			_cut = 9000.0
+		_:
+			_cut = 7000.0
+			_range = Vector2(850.0, 5600.0)
 
 func start(play_starter := true) -> void:
 	_active = true
 	if play_starter and kind != "electric":
-		_start.volume_db = linear_to_db(maxf(volume, 0.001))
+		_start.volume_db = linear_to_db(maxf(volume * 0.8, 0.001))
 		_start.play()
 		_started = 1.4
-	for p in [_idle, _low, _high, _hum]:
+	for p in _players + [_hum]:
 		if not p.playing:
 			p.play()
 
 func stop() -> void:
 	_active = false
-	for p in [_idle, _low, _high, _hum, _start]:
+	for p in _players + [_hum, _start]:
 		p.stop()
 
 func _db(v: float) -> float:
@@ -91,29 +110,34 @@ func update(dt: float, rpm: float, load_amount: float, speed01: float) -> void:
 	if kind == "electric":
 		_hum.pitch_scale = 0.55 + speed01 * 1.6
 		_hum.volume_db = _db(v * (0.35 + 0.4 * speed01 + 0.15 * load_amount))
-		for p in [_idle, _low, _high]:
+		for p in _players:
 			p.volume_db = -80.0
 		return
 	_hum.volume_db = -80.0
-	var mul := 1.0
-	var top := 128.0
-	match kind:
-		"sports": mul = 1.18; top = 150.0
-		"truck": mul = 0.72; top = 95.0
-		"tractor": mul = 0.62; top = 70.0
-	var f := (42.0 + rpm * top) * mul
-	var w_idle := 1.0 - smoothstep(48.0 * mul, 62.0 * mul, f)
-	var w_high := smoothstep(78.0 * mul, 100.0 * mul, f)
-	var w_low := clampf(1.0 - w_idle - w_high, 0.0, 1.0)
-	if kind == "tractor":
-		# a tractor putters: mostly the idle recording, pitched up
-		w_idle = 1.0 - smoothstep(0.5, 0.9, rpm) * 0.5
-		w_low = 1.0 - w_idle
-		w_high = 0.0
-	var loud := v * (0.55 + 0.3 * load_amount + 0.25 * rpm)
-	_idle.pitch_scale = clampf(f / F_IDLE, 0.5, 2.6)
-	_low.pitch_scale = clampf(f / F_LOW, 0.5, 2.6)
-	_high.pitch_scale = clampf(f / F_HIGH, 0.5, 2.6)
-	_idle.volume_db = _db(loud * sqrt(w_idle) * 0.9)
-	_low.volume_db = _db(loud * sqrt(w_low))
-	_high.volume_db = _db(loud * sqrt(w_high) * (1.1 if kind == "sports" else 0.95))
+	_load = lerpf(_load, load_amount, minf(1.0, dt * 6.0)) if dt > 0.0 else load_amount
+	var r := lerpf(_range.x, _range.y, clampf(rpm, 0.0, 1.15))
+	rpm_now = r
+	# which two loops: the one below the revs and the one above
+	var i := 0
+	while i < LAYERS.size() - 2 and r > float(LAYERS[i + 1][1]):
+		i += 1
+	var r0: float = LAYERS[i][1]
+	var r1: float = LAYERS[i + 1][1]
+	var t := clampf((r - r0) / (r1 - r0), 0.0, 1.0)
+	var loud := v * (0.5 + 0.35 * _load + 0.2 * clampf(rpm, 0.0, 1.0))
+	for k in _players.size():
+		var p: AudioStreamPlayer = _players[k]
+		var w := 0.0
+		if k == i:
+			w = cos(t * PI * 0.5)
+		elif k == i + 1:
+			w = sin(t * PI * 0.5)
+		if w < 0.01:
+			p.volume_db = -80.0
+			continue
+		p.pitch_scale = clampf(r / float(LAYERS[k][1]), 0.6, 1.6)
+		p.volume_db = _db(loud * w)
+	# off the throttle the engine sounds softer and rounder
+	var want_cut := _cut * (0.45 + 0.55 * _load)
+	_cut_now = lerpf(_cut_now, want_cut, minf(1.0, dt * 5.0)) if dt > 0.0 else want_cut
+	_lp.cutoff_hz = _cut_now

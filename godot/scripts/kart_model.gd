@@ -150,57 +150,24 @@ static func make(animal_id: String, colour: Color, number := 1) -> Node3D:
 	_box(spin, Vector3(0.36, 0.04, 0.05), Vector3.ZERO, trim)
 	root.set_meta("steering", spin)
 	# the driver
-	var a := animal(animal_id)
 	var driver := Node3D.new()      # leans with the g-force (pivot at the seat)
 	driver.name = "driver"
 	driver.position = Vector3(0, 0.42, -0.4)
 	root.add_child(driver)
 	root.set_meta("driver", driver)
-	var pet: Node3D = load(GameData.K + "cube-pets/animal-%s.glb" % a[2]).instantiate()
-	var tint: Color = a[3]
-	for mi in pet.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		for s in m.mesh.get_surface_count():
-			var src := m.get_active_material(s) as StandardMaterial3D
-			if src == null:
-				continue
-			var nm := src.duplicate() as StandardMaterial3D
-			nm.albedo_color = src.albedo_color * tint
-			nm.roughness = 1.0
-			m.set_surface_override_material(s, nm)
-	# sit it up: the cube pets stand on four legs, so tip it back onto its bottom
-	var body := pet.find_child("body", true, false) as Node3D
-	var legs := []
-	for n in pet.find_children("leg-*", "Node3D", true, false):
-		legs.append(n)
-	var seat := Node3D.new()
-	seat.name = "seat"
-	driver.add_child(seat)
-	var sc := 0.7
-	if body != null:
-		var holder := body.get_parent()
-		holder.remove_child(body)
-		for c in body.find_children("*", "Node", true, false):
-			c.owner = null
-		body.owner = null
-		seat.add_child(body)
-		body.rotation = Vector3(-0.22, 0, 0)   # leaning on the wheel, nose up a little
-		body.scale = Vector3.ONE * sc
-		body.position = Vector3(0, -0.02, -0.08)
-		root.set_meta("head", body)
-	# front legs become arms holding the wheel (they turn with it); back legs tuck away
-	for n in legs:
-		var leg := n as Node3D
-		leg.get_parent().remove_child(leg)
-		leg.owner = null
-		var nm := String(leg.name)
-		if not nm.contains("front"):
-			leg.free()
-			continue
-		var sx := 1.0 if nm.ends_with("left") else -1.0
-		leg.scale = Vector3(0.5, 1.45, 0.5)
-		spin.add_child(leg)
-		leg.position = Vector3(sx * 0.19, 0.03, 0.0)
-		leg.rotation = Vector3(2.0, 0, -sx * 0.2)
-	pet.free()
+	var who := AnimalDriver.make(animal_id, trim.albedo_color)
+	who.position = Vector3(0, -0.02, -0.08)
+	who.scale = Vector3.ONE * 1.3   # big cartoon drivers you can see well
+	driver.add_child(who)
+	root.set_meta("head", who.get_meta("head"))
+	root.set_meta("who", who)
+	# arms reach from the shoulders to the wheel: they hang from the wheel rim
+	# so they turn with it
+	var arms: Array = who.get_meta("arms")
+	for k in 2:
+		var arm: Node3D = arms[k]
+		var sx := 1.0 if k == 0 else -1.0
+		spin.add_child(arm)
+		arm.position = Vector3(sx * 0.19, 0.03, 0.0)
+		arm.rotation = Vector3(2.0, 0, -sx * 0.2)
 	return root

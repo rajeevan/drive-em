@@ -43,7 +43,11 @@ func _init() -> void:
 		at = Vector3(0.0, 1.5, 6.5)
 	elif view == "back":
 		at = Vector3(0.0, 2.5, -6.5)
-	cam.transform = Transform3D(Basis.looking_at(Vector3(0, 0.75, 0) - at), at)
+	var target := Vector3(0, 0.75, 0)
+	if view == "" or view == "portrait":
+		at = Vector3(2.0, 2.2, 3.6)   # the cards: a close look at the driver
+		target = Vector3(0, 1.1, -0.2)
+	cam.transform = Transform3D(Basis.looking_at(target - at), at)
 	vp.add_child(cam)
 	holder = Node3D.new()
 	vp.add_child(holder)

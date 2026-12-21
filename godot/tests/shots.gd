@@ -108,7 +108,7 @@ func _init():
 			["race_jump", "race:jump:6", 0.0, Vector2(0, 1.0), 40],
 			["race_spiral", "race:spiral:80", 0.0, Vector2(-0.3, 1.0), 40],
 			["race_drop", "race:drop:0", 0.0, Vector2(0, 1.0), 40],
-			["race_water", "race:water:22", 0.0, Vector2(0, 1.0), 40],
+			["race_water", "race:water:8", 0.0, Vector2(0, 1.0), 12],
 			["race_tunnel", "race:tunnel:6", 0.0, Vector2(0, 1.0), 30],
 			["race_boost", "race:boost", 0.0, Vector2(0, 1.0), 70],
 			["race_finish", "race:finish", 0.0, Vector2(0, 1.0), 120],
