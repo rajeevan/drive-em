@@ -5,6 +5,7 @@
 # KEYSTORE_BASE64  the game's signing key, base64 encoded. Without it the APK is signed with a
 #                  throwaway key, which only proves that the build works.
 # REQUIRE_KEYSTORE set to "true" to stop instead of using a throwaway key.
+# RELEASE_TAG      a tag such as v0.17.0: the APK gets this version instead of the one in godot/.
 # Usage: build-apk.sh <output folder>
 set -euo pipefail
 
@@ -15,6 +16,20 @@ EXPECTED_CERT=dc72c77432765367daeeaa39503295711f48f4fb0f2613ebc645ef2a64b0c123
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
+
+if [ -n "${RELEASE_TAG:-}" ]; then
+  if [[ ! "$RELEASE_TAG" =~ ^v?([0-9]{1,3})\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
+    echo "::error::The release tag must look like v0.17.0, with at most two digits in the last two numbers. See docs/releasing.md."
+    exit 1
+  fi
+  name="${RELEASE_TAG#v}"
+  # Android only installs an update with the same or a higher code: v0.17.0 = 1700, v1.2.3 = 10203.
+  code=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+  sed -i "s|^version/name=.*|version/name=\"$name\"|; s|^version/code=.*|version/code=$code|" \
+    "$repo/godot/export_presets.cfg"
+  sed -i "s|^config/version=.*|config/version=\"$name\"|" "$repo/godot/project.godot"
+fi
+
 version=$(sed -n 's|^version/name="\(.*\)"$|\1|p' "$repo/godot/export_presets.cfg")
 apk="$out/little-drivers-v$version.apk"
 

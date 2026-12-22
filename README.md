@@ -145,8 +145,9 @@ Then:
 Keep the keystore safe and out of the repository. Updates only install over the old version when
 they are signed with the same key.
 
-For a new version, raise `version/code` and `version/name` in `godot/export_presets.cfg` and
-`config/version` in `godot/project.godot`.
+Releases take their version from the release tag. For an APK you build yourself, set `version/name`
+and `version/code` in `godot/export_presets.cfg` and `config/version` in `godot/project.godot`. The
+code follows from the name: 0.17.0 is 1700, and 1.2.3 is 10203.
 
 Publishing a release on GitHub builds the APK and attaches it to that release. See
 [docs/releasing.md](docs/releasing.md) for the steps and the one-time signing setup.
