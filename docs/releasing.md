@@ -11,8 +11,10 @@ is not in this repository, because anyone who has it could make an APK that pass
 2. In the repository, open Settings > Secrets and variables > Actions > New repository secret.
 3. Name it `ANDROID_KEYSTORE_BASE64` and paste the text as the value.
 
-Without the secret, the release build stops with an error. The build also stops if the secret holds
-a different key than earlier versions were signed with.
+Paste the whole text, not the keystore file itself. The release build checks the secret first, and
+stops with an error that says what is wrong if it is missing, incomplete or a different key than
+earlier versions were signed with. After correcting it, open the failed run under Actions and choose
+Re-run jobs > Re-run failed jobs. There is no need to make the release again.
 
 ## Each release
 1. In `godot/export_presets.cfg`, raise `version/code` by one and set `version/name`. Set
