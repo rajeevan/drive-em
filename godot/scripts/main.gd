@@ -1070,10 +1070,19 @@ func _update_guide(dt: float) -> void:
 
 # ------------------------------------------------------------------ events
 
+## Special vehicles play their own real-world horn or siren.
+const SPECIAL_HORNS := {"fire": "siren_fire", "ambulance": "siren_amb", "icecream": "icecream_chime",
+	"tractor": "tractor_horn", "garbage": "air_horn", "monster": "air_horn", "pickup": "horn_beep"}
+
 func _on_horn() -> void:
 	var kind := "horn_beep"
+	var own: String = SPECIAL_HORNS.get(settings.car_id, "") if world.map_id != "sea" and world.map_id != "race" else ""
 	if _police_on():
 		sfx.play("horn_beep")
+	elif own != "":
+		# fire truck, ambulance, ice cream van, tractor and trucks sound like the real thing
+		kind = own
+		sfx.play(own, 0.8)
 	else:
 		kind = sfx.horn()
 	if net != null:
@@ -1504,7 +1513,8 @@ func _on_setting_changed(what: String) -> void:
 			_open_picker()
 		"engine":
 			engine.set_kind(settings.engine_for_car())
-			engine.start(true)
+			engine.start(false)
+			engine.preview()
 		"volume":
 			_apply_audio_settings()
 		"locked":

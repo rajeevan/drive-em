@@ -65,6 +65,8 @@ func load_settings() -> void:
 	music_volume = cf.get_value("s", "music_volume", music_volume)
 	zoom = cf.get_value("s", "zoom", zoom)
 	engine_sound = cf.get_value("s", "engine_sound", engine_sound)
+	if not GameData.ENGINES.has(engine_sound):
+		engine_sound = "auto"
 	car_id = cf.get_value("s", "car_id", car_id)
 	colour = cf.get_value("s", "colour", colour)
 	police_mode = cf.get_value("s", "police_mode", police_mode)
@@ -105,11 +107,16 @@ func garage_has(id: String) -> bool:
 func is_unlocked(car: Dictionary) -> bool:
 	return unlock_all or total_stars >= int(car.stars)
 
+## Cars play the chosen sound (A to F); trucks, tractor, vans, boats and the
+## space racer always keep their own real-world engine.
 func engine_for_car() -> String:
-	if engine_sound != "auto":
-		return engine_sound
 	if map == "sea":
 		return GameData.boat_by_id(boat_id).engine
-	if police_mode:
-		return "car"
-	return GameData.car_by_id(car_id).engine
+	var own: String = GameData.car_by_id(car_id).engine
+	if map == "race":
+		own = "supercar"
+	elif police_mode:
+		own = "v8"
+	if engine_sound != "auto" and GameData.ENGINES.has(own) and GameData.ENGINES.has(engine_sound):
+		return engine_sound
+	return own

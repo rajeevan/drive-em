@@ -52,6 +52,7 @@ func _init():
 		["wride3", "wpark", 0.0, Vector2(0, 0.0), 760],
 		["wride4", "wpark", 0.0, Vector2(0, 0.0), 900],
 		["settings_view", null, 0.0, Vector2(0, 0), 20],
+		["settings_sound", null, 0.0, Vector2(0, 0), 20],
 		["parental_pin", null, 0.0, Vector2(0, 0), 20],
 		["parental_panel", null, 0.0, Vector2(0, 0), 20],
 		["parental_lock", null, 0.0, Vector2(0, 0), 20],
@@ -102,6 +103,7 @@ func _init():
 			["race_count", "race:count", 0.0, Vector2(0, 0.0), 40],
 			["race_go", "race:go", 0.0, Vector2(0, 1.0), 150],
 			["race_side", "race:go", 0.0, Vector2(0.8, 1.0), 120],
+			["race_slide", "race:go", 0.0, Vector2(1.0, 1.0), 14],
 			["race_kart", "race:kart:40", 0.0, Vector2(0.6, 1.0), 40],
 			["race_loop", "race:loop:-22", 0.0, Vector2(0, 1.0), 50],
 			["race_loop2", "race:loop:-22", 0.0, Vector2(0, 1.0), 80],
@@ -341,6 +343,9 @@ func _process(_d):
 			else:
 				main.net.found["192.168.1.52"] = {"code": "1-52", "map": "Seaside", "players": 2, "seen": Time.get_ticks_msec() + 100000}
 				main.net_ui._rebuild()
+		if p[0] == "settings_sound":
+			SettingsPanel.last_tab = "Sound"
+			main._open_settings()
 		if p[0] == "grownups":
 			SettingsPanel.last_tab = "Grown-ups"
 			main._open_settings()

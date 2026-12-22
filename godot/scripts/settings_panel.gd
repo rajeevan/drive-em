@@ -333,15 +333,20 @@ func _build() -> void:
 		_toggles.append([b, func(): return settings.maths_tables.has(n)])
 
 	_page("Sound")
-	_section("Engine sound")
+	_section("Car engine sound")
 	var eng := _row()
 	for e in GameData.ENGINES:
 		var b := Button.new()
 		b.text = GameData.ENGINE_LABELS[e]
-		b.custom_minimum_size = Vector2(170, 70)
+		b.custom_minimum_size = Vector2(190, 70)
 		b.pressed.connect(func(): settings.engine_sound = e; _emit("engine"))
 		eng.add_child(b)
 		_engine_buttons[e] = b
+	var note := Label.new()
+	note.text = "Trucks, tractor, vans and boats keep their own real sound."
+	note.add_theme_font_size_override("font_size", 24)
+	note.add_theme_color_override("font_color", Color("5b6b85"))
+	_box.add_child(note)
 
 	_page("View")
 	_section("Zoom")
@@ -380,7 +385,7 @@ func _build() -> void:
 	var par := _row()
 	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
 	var credits := Label.new()
-	credits.text = "3D models: Kenney (kenney.nl), Vuena toy cars and Kayque Rotondo rally cars, all CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0, and our own."
+	credits.text = "3D models: Kenney (kenney.nl), Vuena toy cars and Kayque Rotondo rally cars, all CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0; engine recordings by CryHam (Stunt Rally, made in engine-sim), CC BY 4.0; Kenney (CC0); and our own."
 	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	credits.add_theme_font_size_override("font_size", 18)
 	credits.add_theme_color_override("font_color", Color("667"))

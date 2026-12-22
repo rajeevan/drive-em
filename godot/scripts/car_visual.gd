@@ -87,8 +87,6 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 			var n := model.find_child(nm, true, false) as Node3D
 			if n != null:
 				kart_wiggle.append([n, n.rotation, nm])
-	elif car.get("extra", "") == "bathtub" and not police:
-		model = _build_bathtub()
 	else:
 		model = load(GameData.model_path(model_path)).instantiate()
 	model.scale = Vector3.ONE if car.has("kart") else Vector3.ONE * SCALE
@@ -188,43 +186,6 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	if police:
 		# the toy police car has a painted bar: our glowing one sits over it
 		_add_light_bar(bb, want_len > 0.0)
-
-func _build_bathtub() -> Node3D:
-	var root := Node3D.new()
-	var tub: Node3D = load(GameData.K + "furniture/bathtub.glb").instantiate()
-	# the tub model is 1.19 long along X with its corner at the origin: centre it, point it along Z
-	tub.scale = Vector3.ONE * 1.9
-	tub.rotation.y = PI * 0.5
-	tub.position = Vector3(-0.28 * 1.9, 0.32, 0.595 * 1.9)
-	root.add_child(tub)
-	var wheel_scene: PackedScene = load(GameData.K + "car/wheel-default.glb")
-	for p in [Vector3(0.62, 0.3, 0.75), Vector3(-0.62, 0.3, 0.75), Vector3(0.62, 0.3, -0.75), Vector3(-0.62, 0.3, -0.75)]:
-		var holder := Node3D.new()
-		holder.name = "wheel-%s-%s" % ["front" if p.z > 0 else "back", "left" if p.x > 0 else "right"]
-		holder.position = p
-		var w: Node3D = wheel_scene.instantiate()
-		if p.x < 0:
-			w.rotation.y = PI
-		holder.add_child(w)
-		root.add_child(holder)
-	# a rubber duck riding along
-	var duck := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.16; sm.height = 0.3
-	duck.mesh = sm
-	duck.position = Vector3(0, 1.05, 0.2)
-	var dm := StandardMaterial3D.new()
-	dm.albedo_color = Color("ffd60a")
-	duck.material_override = dm
-	root.add_child(duck)
-	var head := MeshInstance3D.new()
-	var hs := SphereMesh.new()
-	hs.radius = 0.1; hs.height = 0.2
-	head.mesh = hs
-	head.position = Vector3(0, 1.25, 0.3)
-	head.material_override = dm
-	root.add_child(head)
-	return root
 
 func _model_aabb(visible_only := false) -> AABB:
 	var bb := AABB()

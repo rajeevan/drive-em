@@ -101,6 +101,7 @@ func reset_race() -> void:
 		r.pu = r.u
 		r.v = 0.0
 		r.push = 0.0
+		r.yaw = 0.0
 		r.boost = 0.0
 		r.lap = 0
 		r.done = false
@@ -421,6 +422,14 @@ func _pose(r: Dictionary, dt: float) -> void:
 		var slope := (track.air_height(su.x + 1.0) - air)
 		f = (f + up * slope).normalized()
 		up = right.cross(f).normalized()
+	# sliding across the track turns the kart's nose that way (and its front wheels more)
+	var side_v: float = (r.u - r.pu) / STEP
+	var want_yaw := atan2(side_v, maxf(absf(r.v), 4.0)) * 1.3
+	if air > 0.0:
+		want_yaw *= 0.3
+	r.yaw = lerpf(float(r.get("yaw", 0.0)), clampf(want_yaw, -0.45, 0.45), minf(1.0, dt * 9.0))
+	var yaw: float = r.yaw
+	f = (f * cos(yaw) + right * sin(yaw)).normalized()
 	var phys: CarPhysics = r.phys
 	var basis := Basis(up.cross(f).normalized(), up, f)
 	phys.rail = true
@@ -436,6 +445,9 @@ func _pose(r: Dictionary, dt: float) -> void:
 	phys.wheel_spin += r.v * dt / 0.37
 	phys.braking = r.player and player_throttle < 0.0 and r.v > 1.0
 	phys.smooth_steer = lerpf(phys.smooth_steer, -float(r.steer) * 0.5, minf(1.0, dt * 8.0))
+	# front wheels point a bit further into the slide than the body does
+	var wheel_turn: float = yaw * 0.9 * (1.0 if right.dot(basis.x) > 0.0 else -1.0)
+	phys.steer_angle = lerpf(phys.steer_angle, clampf(wheel_turn, -0.5, 0.5), minf(1.0, dt * 12.0))
 	phys.boost_time = r.boost
 	if r.visual != null:
 		(r.visual as CarVisual).update_visual(phys, dt)
