@@ -1,38 +1,172 @@
 # Little Drivers
 
-An open-world driving game for young kids.
+An open-world driving game for young kids, made for Android tablets. Drive around a toy town,
+collect stars, honk funny horns, race animal go-karts and ride a jet ski. There is nothing to
+fail: bumping into things just bounces you back with a "boing".
 
-**Current version (0.5+): the 2D Godot project with a 3D look in [`godot2d/`](godot2d/README.md).**
-The 3D Godot version (0.4) is in [`godot/`](godot/README.md) and also holds the baking tool for
-the 2D pictures. The Kotlin + OpenGL version below (0.1 to 0.3) is kept for reference.
+| | |
+|---|---|
+| ![Driving in Toy Town](docs/images/town.jpg) | ![Racing on the Race Track](docs/images/race.jpg) |
+| ![Jet ski on the Open Sea](docs/images/sea.jpg) | ![Choosing a map](docs/images/maps.jpg) |
 
-Drive a cartoon car around a bright toy town, collect stars, honk funny horns.
-Nothing to fail: bumping into things just bounces you back with a "boing".
+The game is a native Android app in 3D, made with [Godot 4.8](https://godotengine.org) and
+GDScript. All of it is in [`godot/`](godot/README.md). It has no ads, purchases or accounts, and
+only uses the network to play together on the same Wi-Fi.
 
-## Controls
-- Driving dial (bottom left): put a finger on it and the car drives the way the finger points.
-  Up = forwards, down = backwards, sideways = turn. Further from the centre = faster.
-  Changing between forwards and backwards always brakes to a stop first (brake lights, squeak),
-  then reverses with white reversing lights and beeps.
-- Yellow button (opposite corner): random funny horn (beep, quack, moo, trumpet)
-- Gear icon (top middle): settings. Dial on the left or right, engine and effects volume,
-  zoom, engine sound (family car, sports car, big truck, electric, putt-putt boat),
-  car shape (classic, sports, jeep, bubble) and colour. Saved on the device.
-- Keyboard/gamepad also work: arrows or WASD, space for the horn
+- [Install on a tablet](#install-on-a-tablet)
+- [How to play](#how-to-play)
+- [For grown-ups](#for-grown-ups)
+- [Run it on a computer](#run-it-on-a-computer)
+- [Build the Android app](#build-the-android-app)
+- [Tests](#tests)
+- [What is in this repository](#what-is-in-this-repository)
 
-## Build
-Needs JDK 17+ and the Android SDK (platform 35).
+## Install on a tablet
 
-    ./gradlew assembleRelease      # app/build/outputs/apk/release/app-release.apk
-    ./gradlew testReleaseUnitTest  # world + physics tests
+Needs Android 7.0 or newer with an ARM processor, which nearly every tablet has.
 
-The release build is signed with the debug key so it can be sideloaded for testing.
+1. Get the APK: [build it yourself](#build-the-android-app), or download it from
+   [Releases](https://github.com/rajeevan/drive-em/releases) when one is published there.
+2. Open the APK on the tablet. Android asks once to allow installing apps from that source.
+3. To update, install the newer APK over the old one. Stars and settings are kept.
 
-## Code map
-- `World.kt`: map generation (roads, houses, towers, parks, ponds, lake, farm, stones), colliders, stars
-- `Car.kt`: arcade physics, brake-before-reverse gears, cartoon bounce/hop/wobble
-- `CarModel.kt`: the rounded car (lofted body with wheel arches, glass cabin, lamps, wheels)
-- `GameRenderer.kt`: game loop, camera (`CAM_HEIGHT`, `CAM_BACK`), drawing, confetti
-- `ControlPadView.kt`: driving dial, horn, gear icon, star counter, mini-map
-- `Settings.kt` / `SettingsPanel.kt`: saved options and the settings screen
-- `Sounds.kt`: all sounds synthesised at start-up (no audio files)
+If Android refuses an update, the new APK was signed with a different key. Uninstalling the old
+version first fixes that, but it also erases the stars and settings.
+
+## How to play
+
+### Controls
+
+- **Driving dial:** the car drives where your finger points, and faster further from the centre.
+  To go the other way it brakes first, then turns or reverses.
+- **Yellow button:** the horn. The fire truck, ambulance, ice cream van and tractor have their own.
+- **Orange boost button:** on the Race Track. It refills slowly, and faster with stars.
+- **Arrow near the car:** shows the way, for example to a delivery, the car you are chasing or, when
+  the tank is low, a fuel station. In the City Rider view it also points to the nearest star.
+- **Gear icon:** settings. The game pauses while they are open.
+- **Android back button:** closes what is open, or opens the pause menu, where you can exit.
+
+### Maps
+
+| Map | What you do there |
+|---|---|
+| Toy Town | Drive anywhere: the town, Candy Land (with a rollercoaster), Safari Park, Happy Farm and Sunny Beach (with a water park) |
+| Seaside | Drive anywhere along beaches and the sea |
+| Sand Dunes | Drive anywhere over big sand hills |
+| Safari Run | Race a rival round a dirt track through the savanna |
+| Jungle Run | Race a rival round a twisty trail with puddles and leaf piles |
+| Open Sea | Ride a jet ski or speed boat over ramps and through trails of gates |
+| Race Track | Race three animal go-karts on Toy Park, Sky City, Moon or Space, with 11 animal drivers to pick from |
+
+**New town** (or **New map**) in settings makes a fresh random layout of Toy Town, Seaside, Sand
+Dunes or the Open Sea.
+
+### Stars, cars and games
+
+- **Cars:** 14 to choose from. Three are ready at the start and the rest unlock as you collect stars.
+- **Garage:** spend stars on extras such as flames, a spoiler or gold wheels. Spending never locks
+  a car again.
+- **Police chase:** drive the police car, with lights and siren, and catch the cheeky red car.
+- **Delivery jobs:** in Toy Town, pick up a parcel at the shop and follow the arrow to the house.
+- **Maths game:** drive to the right answer instead of collecting stars. You choose adding, taking
+  away or times tables, and how big the numbers get.
+- **Fuel:** fill up by driving through a fuel station. An empty car still crawls along, and fuel
+  can be switched off.
+- **Weather and time of day:** sun, rain, snow, day and night.
+
+### Play together
+
+Two to four tablets on the same Wi-Fi can drive in the same world.
+
+1. On one tablet, open settings > **Play** > **Play together with friends** > **Host a game**.
+2. On the others, open the same screen and tap the game under **Games nearby**.
+3. If it does not show up, tap **Join with a code** and type the code from the first tablet.
+
+## For grown-ups
+
+- **Play time limit:** settings > **Grown-ups** > **Play time limit and PIN**. Choose how long the
+  game can be played in every 12 hours. When the time is up, the game stops until the 12 hours are
+  over or you enter the PIN and give fresh time.
+- **Forgot the PIN?** In Android Settings > Apps > Little Drivers > Storage, tap **Clear cache**.
+  That removes the PIN and the limit, and keeps the stars.
+- **Unlock all cars** is on the same tab.
+- **If the game runs slowly:** Graphics on the same tab is on Auto, which lowers the detail by
+  itself. Choose **Low** to force it.
+- **If a turning map gives a headache:** settings > **View** > **Map stays still**, the default.
+  **City Rider** is the low view behind the car shown in the pictures above.
+
+## Run it on a computer
+
+1. Download the [Godot 4.8 editor](https://github.com/godotengine/godot/releases/tag/4.8-stable)
+   (the standard version, not .NET).
+2. Clone this repository and import `godot/project.godot` in Godot.
+3. Press F5. Drive with the arrow keys, WASD or a gamepad, and use the mouse as a finger.
+
+The commands below run from the top folder of the repository and expect Godot to be on your `PATH`
+as `godot`. After a fresh clone, let Godot import the models and sounds once:
+
+    godot --headless --path godot --import
+
+## Build the Android app
+
+You need:
+
+- Godot 4.8 and its export templates (Editor > Manage Export Templates)
+- JDK 17 or newer
+- the Android SDK with these packages:
+
+      sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.1.0"
+
+Then:
+
+1. In Godot, open Editor Settings > Export > Android and fill in the Java SDK and Android SDK paths.
+2. Choose the signing key. `godot/export_presets.cfg` points to a path from the original build
+   machine, so set these to your own keystore:
+
+       export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/debug.keystore"
+       export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+       export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+
+   If you have no keystore yet, make one:
+
+       mkdir -p ~/.android
+       keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+
+3. Build:
+
+       mkdir -p build
+       godot --headless --path godot --export-release Android ../build/LittleDrivers.apk
+
+4. Install over USB, with USB debugging on:
+
+       adb install -r build/LittleDrivers.apk
+
+Keep the keystore safe and out of the repository. Updates only install over the old version when
+they are signed with the same key.
+
+For a new version, raise `version/code` and `version/name` in `godot/export_presets.cfg` and
+`config/version` in `godot/project.godot`.
+
+## Tests
+
+    godot --headless --path godot --script tests/run_tests.gd
+
+This checks the maps, the car physics and that every car loads. It ends with `FAILURES: 0` when all
+is well. The tests for racing, Wi-Fi play and the rest are listed in
+[`godot/README.md`](godot/README.md#tests).
+
+## What is in this repository
+
+| Folder | What it is |
+|---|---|
+| [`godot/`](godot/README.md) | **The game (3D, version 0.6 and up). All new work happens here.** |
+| [`godot2d/`](godot2d/README.md) | The earlier 2D version with a 3D look (0.5), kept for reference |
+| `app/` and the Gradle files | The first Kotlin and OpenGL version (0.1 to 0.3), kept for reference |
+| `docs/` | Pictures for this page |
+
+## Licence and credits
+
+The code is under the [GNU GPL v3](LICENSE). The models and sounds have their own licences: CC0, and
+CC BY 4.0 for the Oculus sounds and the Stunt Rally engine recordings. See
+[`godot/CREDITS.md`](godot/CREDITS.md).
