@@ -1,48 +1,66 @@
-# Little Drivers (Godot version)
+# Little Drivers: the 3D game
 
-Open-world driving game for young kids. Godot 4.8, GL Compatibility renderer, GDScript,
-exported as a native Android app (landscape tablets).
+The Godot project of the game: Godot 4.8, GL Compatibility renderer, GDScript, exported as a native
+Android app for landscape tablets. How to play, install and build is in the
+[main README](../README.md). This page is for working on the code.
 
-Drive around Toy Town and the four lands around it (Candy Land, Safari Park, Happy Farm,
-Sunny Beach), collect stars, honk funny horns. Nothing to fail: bumping into things just
-bounces you back with a "boing".
+## Tests
 
-## Playing
-- Driving dial: the car drives the way your finger points. Up = forwards, the orange part at the
-  bottom = backwards. Further from the centre = faster. Changing direction brakes to a stop
-  first (brake lights and squeak), then reverses with white lights and beeps.
-- Yellow button: a random funny horn. Animals nearby dance when you honk.
-- Speed bar with the gear underneath, on the side without the dial.
-- Gear icon: settings. Pick a car (more cars unlock with stars), colour, free driving or police
-  chase, engine sound, dial side, volumes, zoom. Saved on the device.
-- Police chase: catch the cheeky red car (red dot on the map). Lights button and WEE-OO siren.
-- On the map: stars, booster pads, hearts, balloons, paint puddles, a car wash, ramps,
-  chicks and penguins crossing the road, farm and safari animals.
-- Keyboard works too (arrows or WASD) for testing on a computer.
+Run these from the top folder of the repository, after importing the project once with
+`godot --headless --path godot --import`. Each prints `ok` or `FAIL` per check.
 
-## Build
-1. Godot 4.8 editor and export templates (github.com/godotengine/godot-builds releases).
-2. Android SDK with `platforms;android-36` and `build-tools;36.1.0`; set the SDK path in
-   Editor Settings > Export > Android. JDK 17+.
-3. `export_presets.cfg` signs with `~/.android/debug.keystore` (same key as the earlier
-   Kotlin builds, so the APK installs as an update).
+| Command | What it checks |
+|---|---|
+| `godot --headless --path godot --script tests/run_tests.gd` | Maps, car physics, gearbox, every car loads |
+| `godot --headless --path godot --script tests/race_test.gd` | All race tracks can be finished (`TRACK=moon` for just one) |
+| `MAP=safari godot --headless --fixed-fps 60 --path godot --script tests/run_map_test.gd` | An autopilot drives a lap (`safari` or `jungle`) |
+| `godot --headless --fixed-fps 60 --path godot --script tests/point_drive_test.gd` | The car goes where the finger points |
+| `godot --headless --fixed-fps 60 --path godot --script tests/unstick_test.gd` | The car backs out when it is stuck |
+| `godot --headless --path godot --script tests/engine_test.gd` | Every engine sound loads and blends |
+| `godot --headless --path godot --script tests/parental_test.gd` | PIN, play time limit and the 12-hour reset |
+| `sh godot/tests/net_test.sh` | Two copies find each other and share a map |
+| `sh godot/tests/net_game_test.sh` | Two whole games play together (needs `xvfb-run`) |
 
-        godot --headless --path godot --export-release Android build/LittleDrivers.apk
+Screenshots go to `/tmp/shots`. They need a display, or `xvfb-run` on a server:
 
-Tests (world, car physics, gearbox, never-stuck driving, every car builds):
+    MAP=race TRACK=park SHOTS=race_loop xvfb-run -a -s "-screen 0 1280x800x24" \
+      godot --rendering-driver opengl3 --path godot --fixed-fps 30 --script tests/shots.gd
 
-    godot --headless --path godot --script tests/run_tests.gd
-
-Screenshots (needs a display, e.g. `xvfb-run`): `tests/shots.gd`, `tests/feature_shots.gd`.
+`MAP` picks the map, `SHOTS` the scenes (listed in `tests/shots.gd`), `RIDER=1` the City Rider view
+and `QUALITY` the graphics level (0 to 2).
 
 ## Code map
-- `scripts/main.gd`: game loop, camera, sound and event wiring
-- `scripts/world.gd`: map generation (roads, lands, buildings, trees, water), collision grid
-- `scripts/car_physics.gd`, `gearbox.gd`: arcade driving, brake-before-reverse, drift, bounce
-- `scripts/car_visual.gd`: car models, wheels, lamps, paint, smoke, police lights
-- `scripts/extras.gd`, `effects.gd`: stars, pickups, animals, ramps, car wash, police chase
-- `scripts/engine_audio.gd`, `sfx.gd`: recorded engine loops pitched by revs, sound effects
-- `scripts/hud.gd`, `settings_panel.gd`: touch controls and settings
-- `shaders/`: ground, water, booster pad and car paint
 
-Credits: see `CREDITS.md`.
+All in `scripts/`:
+
+| Files | What they do |
+|---|---|
+| `main.gd` | Game loop, cameras, and wiring of sounds and events |
+| `game_data.gd`, `game_settings.gd` | List of cars, boats and garage items; saved settings |
+| `world.gd` | Generates the open maps: roads, hills, buildings, trees, collisions |
+| `run_track.gd` | Safari Run and Jungle Run |
+| `sea_world.gd`, `sea_fun.gd` | Open Sea and its gate trails |
+| `race_track.gd`, `race_game.gd`, `race_results.gd` | Race tracks, racing and the results card |
+| `kart_model.gd`, `animal_driver.gd` | Go-karts and their animal drivers |
+| `theme_park.gd`, `water_park.gd` | Rollercoaster and water slide rides |
+| `car_physics.gd`, `gearbox.gd`, `collider.gd` | Driving, gears and bumping |
+| `car_visual.gd`, `effects.gd`, `flat_art.gd` | Car models, lamps, smoke, confetti and drawn textures |
+| `extras.gd` | Stars, boosters, balloons, animals, car wash, police chase |
+| `delivery.gd`, `fuel.gd`, `maths_game.gd`, `guide_arrow.gd` | Delivery jobs, fuel, maths game, arrow |
+| `sky_weather.gd` | Day, night, rain and snow |
+| `engine_audio.gd`, `sfx.gd` | Engine recordings blended by revs; sound effects |
+| `hud.gd`, `map_picker.gd`, `settings_panel.gd` | Touch controls, map cards and settings |
+| `net.gd`, `net_ui.gd` | Wi-Fi play (UDP ports 24680 and 24681) |
+| `parental.gd`, `parental_ui.gd` | Play time limit and PIN |
+
+Also: `shaders/` for ground, roads, water, paint and fur, `assets/` for models and sounds, and
+`tools/` for the scripts that prepared some sounds and pictures.
+
+## Good to know
+
+- To add a car, add a line to `CARS` in `game_data.gd`.
+- Graphics on Auto start at medium and step down when the game runs slowly.
+- Keep flat layers on the ground at least 3 cm apart, or they flicker on tablets.
+- `tests/` and `tools/` are left out of the APK.
+
+Credits: see [`CREDITS.md`](CREDITS.md).

@@ -19,8 +19,12 @@ animal sounds, laughs, whooshes, ambiences). See `assets/sounds/oculus/LICENSE` 
 Horns, quack, moo, cluck, siren, reverse beep, brake squeak, tyre skid, balloon pop, slide
 whistle, splash, boost, heart sparkle, electric hum and the five land tunes were made for this
 game (synthesised with numpy).
-whistle, splash, boost, heart sparkle, electric hum and the five land tunes were made for this
-game (synthesised with numpy).
+
+Engine recordings (cars, trucks and vans) by CryHam, from Stunt Rally 3
+(https://github.com/stuntrally/stuntrally3), made in engine-sim, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). We cut them into short loops, resampled and
+levelled them. See `assets/sounds/engines/ATTRIBUTION.md`, which also lists the brake and star
+sounds (Kenney, CC0).
 
 ## Cars (v0.5.4)
 - "5 Free Low-Poly Toy Cars" by Vuena, CC0 1.0 (github.com/Vuena/free-low-poly-toy-cars-cc0):
