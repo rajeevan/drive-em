@@ -1,0 +1,30 @@
+# Making a release
+
+Publishing a release on GitHub builds the Android APK and attaches it to that release. The work is
+done by `.github/workflows/release-apk.yml`, which runs `.github/scripts/build-apk.sh`.
+
+## One-time setup: the signing key
+Android only installs an update over an existing game if both are signed with the same key. The key
+is not in this repository, because anyone who has it could make an APK that passes as an update.
+
+1. Turn the keystore into text: `base64 -w0 debug.keystore` (on a Mac: `base64 -i debug.keystore`).
+2. In the repository, open Settings > Secrets and variables > Actions > New repository secret.
+3. Name it `ANDROID_KEYSTORE_BASE64` and paste the text as the value.
+
+Without the secret, the release build stops with an error. The build also stops if the secret holds
+a different key than earlier versions were signed with.
+
+## Each release
+1. In `godot/export_presets.cfg`, raise `version/code` by one and set `version/name`. Set
+   `config/version` in `godot/project.godot` to the same name. Merge that into `main`.
+2. On GitHub, open Releases > Draft a new release, create a tag such as `v0.16.0` on `main`, and
+   press Publish release.
+3. The build runs the game's tests first. When it is done, `little-drivers-v0.16.0.apk` appears
+   under the release's assets.
+
+Saving a draft builds nothing; publishing does. Tags on commits from before this workflow was added
+don't build an APK.
+
+## Building without a release
+Actions > Release APK > Run workflow. The APK is kept with that run for 14 days. If the secret is
+missing, it is signed with a throwaway key and can't update an installed game.

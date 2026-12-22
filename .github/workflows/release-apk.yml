@@ -1,0 +1,85 @@
+# Publishing a release builds the Android APK and attaches it to that release.
+# See docs/releasing.md.
+name: Release APK
+
+on:
+  release:
+    types: [published]
+  # "Run workflow" button: builds an APK without making a release.
+  workflow_dispatch:
+  # Checks the build itself when it changes.
+  pull_request:
+    paths:
+      - .github/workflows/release-apk.yml
+      - .github/scripts/build-apk.sh
+
+permissions:
+  contents: write # to attach the APK to the release
+
+env:
+  GODOT_VERSION: 4.8-stable
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore Godot
+        id: godot
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-android
+
+      - name: Download Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
+          editor="Godot_v${GODOT_VERSION}_linux.x86_64"
+          templates="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          curl -fsSL --retry 3 --remote-name-all \
+            "$base/SHA512-SUMS.txt" "$base/$editor.zip" "$base/$templates"
+          sha512sum --check --ignore-missing SHA512-SUMS.txt
+          mkdir -p ~/godot-bin
+          unzip -q "$editor.zip"
+          mv "$editor" ~/godot-bin/godot
+          target=~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+          mkdir -p "$target"
+          unzip -q -j "$templates" templates/version.txt templates/android_release.apk \
+            templates/android_debug.apk -d "$target"
+          rm "$templates"
+
+      - name: Set up Godot, Java and the Android SDK
+        run: |
+          echo "$HOME/godot-bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            platform-tools "platforms;android-36" "build-tools;36.1.0" > /dev/null
+
+      - name: Build the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          REQUIRE_KEYSTORE: ${{ github.event_name == 'release' }}
+        run: .github/scripts/build-apk.sh build
+
+      - name: Attach the APK to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [ -f "build/little-drivers-$TAG.apk" ] || echo "::warning::The release is called $TAG, but the version in godot/export_presets.cfg is different."
+          gh release upload "$TAG" build/*.apk --clobber
+
+      - name: Keep the APK with this run
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: little-drivers-apk
+          path: build/*.apk
+          retention-days: 14
