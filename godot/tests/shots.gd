@@ -52,6 +52,8 @@ func _init():
 		["wride3", "wpark", 0.0, Vector2(0, 0.0), 760],
 		["wride4", "wpark", 0.0, Vector2(0, 0.0), 900],
 		["settings_view", null, 0.0, Vector2(0, 0), 20],
+		["zoom_screen", null, 0.0, Vector2(0, 0), 20],
+		["gamepad", null, 0.0, Vector2(0, 0), 20],
 		["settings_sound", null, 0.0, Vector2(0, 0), 20],
 		["parental_pin", null, 0.0, Vector2(0, 0), 20],
 		["parental_panel", null, 0.0, Vector2(0, 0), 20],
@@ -328,6 +330,11 @@ func _process(_d):
 		if p[0] == "settings_view":
 			SettingsPanel.last_tab = "View"
 			main._open_settings()
+		if p[0] == "zoom_screen":
+			SettingsPanel.last_tab = "View"
+			main._open_settings()
+			main.panel.begin_zoom()
+		main.settings.gamepad = p[0] == "gamepad"
 		if p[0] == "pause":
 			main._open_pause()
 		if p[0].begins_with("net_"):

@@ -107,8 +107,27 @@ func _right_side() -> bool:
 	# the side WITHOUT the dial
 	return settings == null or not settings.dial_on_right
 
+# ---- gamepad layout: steer left/right on the left, go and reverse on the right
+func _pad() -> bool:
+	return settings != null and settings.gamepad
+
+func pad_radius() -> float:
+	return 80.0 * _ui_scale()
+
+## which pad button: "left", "right" (steering), "gas", "rev"
+func pad_center(which: String) -> Vector2:
+	var s := _ui_scale()
+	var r := pad_radius()
+	match which:
+		"left": return Vector2(60.0 * s + r, size.y - 50.0 * s - r)
+		"right": return Vector2(60.0 * s + r * 3.0 + 30.0 * s, size.y - 50.0 * s - r)
+		"gas": return Vector2(size.x - 60.0 * s - r, size.y - 50.0 * s - r * 3.0 - 24.0 * s)
+	return Vector2(size.x - 60.0 * s - r, size.y - 50.0 * s - r)
+
 func horn_center() -> Vector2:
 	var s := _ui_scale()
+	if _pad():
+		return Vector2(size.x - 365.0 * s, size.y - 120.0 * s)
 	var x := size.x - 230.0 * s if _right_side() else 230.0 * s
 	return Vector2(x, size.y - 120.0 * s)
 
@@ -132,6 +151,8 @@ func speedbar_rect() -> Rect2:
 	var s := _ui_scale()
 	var w := 34.0 * s
 	var h := 300.0 * s
+	if _pad():
+		return Rect2(70.0 * s, size.y - 320.0 * s - h * 0.85, w, h * 0.85)
 	var x := size.x - 70.0 * s - w if _right_side() else 70.0 * s
 	return Rect2(x, size.y - h - 150.0 * s, w, h)
 
@@ -179,12 +200,28 @@ func _input(event: InputEvent) -> void:
 			_touches.erase(t.index)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
+		if _pad() and PAD_KEYS.has(_touches.get(d.index, "")):
+			# sliding a finger from one pad button to the next switches button
+			var w := _hit(d.position)
+			if PAD_KEYS.has(w):
+				_touches[d.index] = w
+			get_viewport().set_input_as_handled()
+			return
 		if _touches.get(d.index, "") == "dial":
 			_dial_move(d.position)
 			get_viewport().set_input_as_handled()
 
+const PAD_KEYS := ["left", "right", "gas", "rev"]
+
+func _pad_held(w: String) -> bool:
+	return _touches.values().has(w)
+
 func _hit(p: Vector2) -> String:
-	if p.distance_to(dial_center()) < dial_radius() * 1.25:
+	if _pad():
+		for w in ["left", "right", "gas", "rev"]:
+			if p.distance_to(pad_center(w)) < pad_radius() * 1.2:
+				return w
+	elif p.distance_to(dial_center()) < dial_radius() * 1.25:
 		return "dial"
 	if p.distance_to(horn_center()) < horn_radius() * 1.15:
 		return "horn"
@@ -235,6 +272,10 @@ func _dial_move(p: Vector2) -> void:
 
 ## Keyboard / gamepad (for testing on a computer)
 func keyboard_drive() -> void:
+	if _pad() and (_touches.values().any(func(v): return PAD_KEYS.has(v))):
+		steer = (1.0 if _pad_held("right") else 0.0) - (1.0 if _pad_held("left") else 0.0)
+		throttle = (1.0 if _pad_held("gas") else 0.0) - (1.0 if _pad_held("rev") else 0.0)
+		return
 	if not _touches.values().has("dial"):
 		var ks := 0.0
 		var kt := 0.0
@@ -288,7 +329,10 @@ func _draw() -> void:
 		_draw_wipers(s)
 	if underwater:
 		_draw_underwater()
-	_draw_dial(s)
+	if _pad():
+		_draw_pad(s)
+	else:
+		_draw_dial(s)
 	_draw_horn(s)
 	if police:
 		_draw_police_buttons(s)
@@ -318,6 +362,23 @@ func _draw_message(s: float) -> void:
 		var bounce := 1.0 + 0.15 * sin(message_time * 12.0) * clampf(message_time - 1.5, 0.0, 1.0)
 		var sz := int(84 * s * bounce)
 		_text(Vector2(0, size.y * 0.42), message, sz, Color(1, 0.85, 0.1, a), HORIZONTAL_ALIGNMENT_CENTER, size.x, int(14 * s))
+
+func _draw_pad(s: float) -> void:
+	var r := pad_radius()
+	for w in PAD_KEYS:
+		var c := pad_center(w)
+		var down := _pad_held(w)
+		var rr := r * (0.93 if down else 1.0)
+		var col := Color(0.25, 0.6, 1.0) if (w == "left" or w == "right") else (Color(0.3, 0.8, 0.35) if w == "gas" else Color(1, 0.6, 0.2))
+		draw_circle(c + Vector2(4, 7) * s, rr, Color(0, 0, 0, 0.25))
+		draw_circle(c, rr, col.lightened(0.25) if down else col)
+		draw_arc(c, rr, 0, TAU, 48, Color(1, 1, 1, 0.95), 6.0 * s, true)
+		var d := {"left": Vector2(-1, 0), "right": Vector2(1, 0), "gas": Vector2(0, -1), "rev": Vector2(0, 1)}[w] as Vector2
+		var sd := Vector2(-d.y, d.x)
+		var tip := c + d * 34.0 * s
+		draw_colored_polygon(PackedVector2Array([tip, c - d * 20.0 * s + sd * 36.0 * s, c - d * 20.0 * s - sd * 36.0 * s]), Color.WHITE)
+		if w == "gas" or w == "rev":
+			_text(c + Vector2(-r, r * 0.95), "GO" if w == "gas" else "R", int(26 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
 
 func _draw_dial(s: float) -> void:
 	var c := dial_center()
