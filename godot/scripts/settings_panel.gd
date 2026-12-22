@@ -1,0 +1,547 @@
+class_name SettingsPanel
+extends Control
+## The settings menu behind the gear icon, in tabs down the left side: Car,
+## Garage, Play, World, View, Sound and Grown-ups. Big buttons for small hands.
+## On the View tab the menu shrinks to the bottom so you can see the game
+## change as you adjust the zoom and camera.
+
+signal changed(what: String)
+signal closed
+
+var settings: GameSettings
+var _car_buttons := {}
+var _colour_buttons: Array = []
+var _engine_buttons := {}
+var _box: VBoxContainer
+var _pages := {}             # tab name -> VBoxContainer
+var _tab_buttons := {}
+var _panel: PanelContainer
+var _dim: ColorRect
+var _scroll: ScrollContainer
+## The tab that was open last time (kept while the game runs).
+static var last_tab := "Car"
+const TABS := ["Car", "Garage", "Play", "World", "View", "Sound", "Grown-ups"]
+## Tabs that show the game above the menu while you change things.
+const PEEK_TABS := ["View"]
+var _thumbs := {}
+
+func setup(s: GameSettings, thumbs := {}) -> void:
+	settings = s
+	_thumbs = thumbs
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = _make_theme()
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.1, 0.2, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	_dim = dim
+	var panel := PanelContainer.new()
+	_panel = panel
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 60; panel.offset_right = -60; panel.offset_top = 30; panel.offset_bottom = -30
+	add_child(panel)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	panel.add_child(outer)
+	var top := HBoxContainer.new()
+	outer.add_child(top)
+	var title := Label.new()
+	title.text = "Settings"
+	title.add_theme_font_size_override("font_size", 46)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	var close := Button.new()
+	close.text = "  Drive!  "
+	close.add_theme_font_size_override("font_size", 38)
+	close.add_theme_stylebox_override("normal", _box_style(Color("38b000")))
+	close.add_theme_stylebox_override("hover", _box_style(Color("4cc400")))
+	close.add_theme_stylebox_override("pressed", _box_style(Color("2d8c00")))
+	close.pressed.connect(func(): closed.emit())
+	# changing the map sits right at the top, next to Drive!, so it's easy to find
+	var map_b := Button.new()
+	map_b.text = "  Change map  "
+	map_b.add_theme_font_size_override("font_size", 34)
+	map_b.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	map_b.add_theme_stylebox_override("hover", _box_style(Color("a6e0ff")))
+	map_b.add_theme_stylebox_override("pressed", _box_style(Color("6cc4f5")))
+	map_b.pressed.connect(func(): changed.emit("map"))
+	top.add_child(map_b)
+	# a fresh random layout for the open maps (roads, houses, hills, islands all move)
+	if settings.map in ["town", "seaside", "dunes", "sea"]:
+		var nb := Button.new()
+		nb.text = "  New town  " if settings.map == "town" else "  New map  "
+		nb.add_theme_font_size_override("font_size", 34)
+		nb.add_theme_stylebox_override("normal", _box_style(Color("b8f2a0")))
+		nb.add_theme_stylebox_override("hover", _box_style(Color("c8f7b4")))
+		nb.add_theme_stylebox_override("pressed", _box_style(Color("9ee080")))
+		nb.pressed.connect(func(): changed.emit("newmap"))
+		top.add_child(nb)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(16, 0)
+	top.add_child(gap)
+	top.add_child(close)
+	var exit_b := Button.new()
+	exit_b.text = "  Exit  "
+	exit_b.add_theme_font_size_override("font_size", 34)
+	exit_b.add_theme_color_override("font_color", Color.WHITE)
+	exit_b.add_theme_stylebox_override("normal", _box_style(Color("e5484d")))
+	exit_b.add_theme_stylebox_override("hover", _box_style(Color("ee5d62")))
+	exit_b.add_theme_stylebox_override("pressed", _box_style(Color("c93a3f")))
+	exit_b.pressed.connect(func(): changed.emit("exit"))
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(12, 0)
+	top.add_child(gap2)
+	top.add_child(exit_b)
+	# tabs down the left, the chosen tab's page on the right
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 18)
+	outer.add_child(body)
+	var tab_scroll := ScrollContainer.new()
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.custom_minimum_size = Vector2(230, 0)
+	body.add_child(tab_scroll)
+	var tabs := VBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_scroll.add_child(tabs)
+	for t in TABS:
+		var tb := Button.new()
+		tb.text = t
+		tb.custom_minimum_size = Vector2(210, 74)
+		tb.add_theme_font_size_override("font_size", 30)
+		tb.pressed.connect(func(): _show_tab(t); changed.emit("tab"))
+		tabs.add_child(tb)
+		_tab_buttons[t] = tb
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_scroll)
+	var pages := VBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(pages)
+	for t in TABS:
+		var pg := VBoxContainer.new()
+		pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pg.add_theme_constant_override("separation", 14)
+		pages.add_child(pg)
+		_pages[t] = pg
+	_build()
+	_show_tab(last_tab if _pages.has(last_tab) else "Car")
+	refresh()
+
+## Shows one tab. The View tab shrinks the menu to the bottom of the screen so
+## the game shows above it.
+func _show_tab(t: String) -> void:
+	last_tab = t
+	for k in _pages:
+		(_pages[k] as Control).visible = k == t
+		var b: Button = _tab_buttons[k]
+		b.add_theme_stylebox_override("normal", _box_style(Color("3a86ff") if k == t else Color("e9f1ff")))
+		b.add_theme_color_override("font_color", Color.WHITE if k == t else Color("223"))
+	var peek := PEEK_TABS.has(t)
+	_dim.visible = not peek
+	_panel.offset_top = 30
+	_panel.anchor_top = 0.42 if peek else 0.0
+	_panel.self_modulate = Color(1, 1, 1, 0.92 if peek else 1.0)
+	_scroll.scroll_vertical = 0
+
+## True while the menu is small and the game shows above it.
+func peeking() -> bool:
+	return PEEK_TABS.has(last_tab)
+
+func _page(t: String) -> void:
+	_box = _pages[t]
+
+func _process(_dt: float) -> void:
+	var vs := get_viewport_rect().size
+	if size != vs:
+		position = Vector2.ZERO
+		size = vs
+
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 28
+	t.set_stylebox("panel", "PanelContainer", _box_style(Color(1, 1, 1, 0.96), 28, 22))
+	t.set_stylebox("normal", "Button", _box_style(Color("e9f1ff")))
+	t.set_stylebox("hover", "Button", _box_style(Color("d6e6ff")))
+	t.set_stylebox("pressed", "Button", _box_style(Color("b8d4ff")))
+	t.set_stylebox("disabled", "Button", _box_style(Color("eeeeee")))
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_color("font_color", "Button", Color("223"))
+	t.set_color("font_hover_color", "Button", Color("223"))
+	t.set_color("font_pressed_color", "Button", Color("223"))
+	t.set_color("font_disabled_color", "Button", Color("999"))
+	t.set_color("font_color", "Label", Color("223"))
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("3a86ff")
+	grab.set_corner_radius_all(14)
+	t.set_stylebox("slider", "HSlider", _box_style(Color("dde6f5"), 10, 6))
+	t.set_stylebox("grabber_area", "HSlider", grab)
+	t.set_stylebox("grabber_area_highlight", "HSlider", grab)
+	t.set_icon("grabber", "HSlider", _circle_icon(Color("3a86ff"), 22))
+	t.set_icon("grabber_highlight", "HSlider", _circle_icon(Color("5a9cff"), 22))
+	return t
+
+func _circle_icon(c: Color, r: int) -> Texture2D:
+	var img := Image.create(r * 2, r * 2, false, Image.FORMAT_RGBA8)
+	for y in r * 2:
+		for x in r * 2:
+			var d := Vector2(x - r + 0.5, y - r + 0.5).length()
+			var a := clampf(r - d, 0.0, 1.0)
+			var col := c if d < r - 3 else Color.WHITE
+			col.a = a
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+func _box_style(c: Color, radius := 18, pad := 12) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = pad; s.content_margin_right = pad
+	s.content_margin_top = pad * 0.6; s.content_margin_bottom = pad * 0.6
+	return s
+
+func _section(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 34)
+	l.add_theme_color_override("font_color", Color("3a5ba0"))
+	_box.add_child(l)
+
+func _row() -> HFlowContainer:
+	var r := HFlowContainer.new()
+	r.add_theme_constant_override("h_separation", 12)
+	r.add_theme_constant_override("v_separation", 12)
+	_box.add_child(r)
+	return r
+
+func _build() -> void:
+	_page("Car")
+	_section("Pick your car")
+	var cars := _row()
+	for c in GameData.CARS:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(190, 150)
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.expand_icon = true
+		if _thumbs.has(c.id):
+			b.icon = _thumbs[c.id]
+		b.add_theme_font_size_override("font_size", 22)
+		b.pressed.connect(_on_car.bind(c.id))
+		cars.add_child(b)
+		_car_buttons[c.id] = b
+
+	_section("Colour")
+	var cols := _row()
+	for i in GameData.COLOURS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(84, 84)
+		b.add_theme_stylebox_override("normal", _box_style(GameData.COLOURS[i], 42))
+		b.add_theme_stylebox_override("hover", _box_style(GameData.COLOURS[i].lightened(0.15), 42))
+		b.add_theme_stylebox_override("pressed", _box_style(GameData.COLOURS[i].darkened(0.15), 42))
+		b.pressed.connect(_on_colour.bind(i))
+		cols.add_child(b)
+		_colour_buttons.append(b)
+
+	_section("On the Open Sea, ride a")
+	var boats := _row()
+	for bt in GameData.BOATS:
+		var id: String = bt.id
+		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
+
+	_page("Play")
+	_section("Play together (same Wi-Fi)")
+	var pt := _row()
+	_toggle(pt, "Play together with friends", func(): return false, func(): changed.emit("net"))
+	_section("Game")
+	var mode := _row()
+	_toggle(mode, "Free driving", func(): return not settings.police_mode and not settings.delivery_mode, func(): settings.police_mode = false; settings.delivery_mode = false; _emit("mode"))
+	_toggle(mode, "Police chase", func(): return settings.police_mode, func(): settings.police_mode = true; settings.delivery_mode = false; _emit("mode"))
+	_toggle(mode, "Delivery jobs", func(): return settings.delivery_mode, func(): settings.delivery_mode = true; settings.police_mode = false; _emit("mode"))
+	var mb := Button.new()
+	mb.text = "Change map"
+	mb.custom_minimum_size = Vector2(260, 70)
+	mb.add_theme_stylebox_override("normal", _box_style(Color("8fd6ff")))
+	mb.pressed.connect(func(): changed.emit("map"))
+	mode.add_child(mb)
+
+	_page("Garage")
+	_section("Garage (spend your stars)")
+	_coins_label = Label.new()
+	_coins_label.add_theme_font_size_override("font_size", 28)
+	_box.add_child(_coins_label)
+	var gar := _row()
+	for item in GameData.GARAGE:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(240, 70)
+		b.pressed.connect(_on_garage.bind(item))
+		gar.add_child(b)
+		_garage_buttons.append([b, item])
+
+	_page("World")
+	_section("Weather")
+	var we := _row()
+	for w in [["sunny", "Sunny"], ["rain", "Rain"], ["snow", "Snow"], ["changes", "It changes"]]:
+		_toggle(we, w[1], func(): return settings.weather == w[0], func(): settings.weather = w[0]; _emit("sky"))
+	_section("Day and night")
+	var dn := _row()
+	for d in [["day", "Day"], ["night", "Night"], ["changes", "Day, then night"]]:
+		_toggle(dn, d[1], func(): return settings.daytime == d[0], func(): settings.daytime = d[0]; _emit("sky"))
+
+	_page("Play")
+	_section("Fuel")
+	var fu := _row()
+	_toggle(fu, "Fuel on (fill up at stations)", func(): return settings.fuel_on, func(): settings.fuel_on = true; _emit("fuel"))
+	_toggle(fu, "Fuel off (never runs out)", func(): return not settings.fuel_on, func(): settings.fuel_on = false; _emit("fuel"))
+
+	_section("Maths game")
+	var mg := _row()
+	_toggle(mg, "Collect stars", func(): return not settings.maths_on, func(): settings.maths_on = false; _emit("maths"))
+	_toggle(mg, "Maths: drive to the answer", func(): return settings.maths_on, func(): settings.maths_on = true; _emit("maths"))
+	var ops := _row()
+	_toggle(ops, "Add  +", func(): return settings.maths_add, func(): _flip_op("maths_add"))
+	_toggle(ops, "Take away  -", func(): return settings.maths_sub, func(): _flip_op("maths_sub"))
+	_toggle(ops, "Times  ×", func(): return settings.maths_mul, func(): _flip_op("maths_mul"))
+	_stepper("Smallest number (+ and -)", func(): return settings.maths_min, func(v):
+		settings.maths_min = clampi(v, 0, settings.maths_max))
+	_stepper("Biggest number (+ and -)", func(): return settings.maths_max, func(v):
+		settings.maths_max = clampi(v, maxi(1, settings.maths_min), 100))
+	var tl := Label.new()
+	tl.text = "Times tables"
+	tl.add_theme_font_size_override("font_size", 26)
+	_box.add_child(tl)
+	var tt := _row()
+	for n in range(1, 11):
+		var b := Button.new()
+		b.text = str(n)
+		b.custom_minimum_size = Vector2(84, 70)
+		b.pressed.connect(func():
+			var t: Array = settings.maths_tables.duplicate()
+			if t.has(n):
+				if t.size() > 1:
+					t.erase(n)
+			else:
+				t.append(n)
+				t.sort()
+			settings.maths_tables = t
+			_emit("maths_opts"))
+		tt.add_child(b)
+		_toggles.append([b, func(): return settings.maths_tables.has(n)])
+
+	_page("Sound")
+	_section("Car engine sound")
+	var eng := _row()
+	for e in GameData.ENGINES:
+		var b := Button.new()
+		b.text = GameData.ENGINE_LABELS[e]
+		b.custom_minimum_size = Vector2(190, 70)
+		b.pressed.connect(func(): settings.engine_sound = e; _emit("engine"))
+		eng.add_child(b)
+		_engine_buttons[e] = b
+	var note := Label.new()
+	note.text = "Trucks, tractor, vans and boats keep their own real sound."
+	note.add_theme_font_size_override("font_size", 24)
+	note.add_theme_color_override("font_color", Color("5b6b85"))
+	_box.add_child(note)
+
+	_page("View")
+	_section("Zoom")
+	_slider("Near  /  far", inverse_lerp(0.6, 1.6, settings.zoom), func(v): settings.zoom = lerpf(0.6, 1.6, v); changed.emit("zoom"))
+
+	_section("Steering dial")
+	var side := _row()
+	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
+	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
+	_section("Camera")
+	var view := _row()
+	_toggle(view, "Map stays still", func(): return not settings.turn_view and not settings.rider_view, func(): settings.turn_view = false; settings.rider_view = false; _emit("view"))
+	_toggle(view, "Map turns with the car", func(): return settings.turn_view and not settings.rider_view, func(): settings.turn_view = true; settings.rider_view = false; _emit("view"))
+	_toggle(view, "City Rider (low, behind the car)", func(): return settings.rider_view, func(): settings.rider_view = true; _emit("view"))
+
+	_page("Grown-ups")
+	_section("Graphics")
+	var gq := _row()
+	var auto_name: String = ["Low", "Medium", "High"][settings.auto_level]
+	_toggle(gq, "Auto (now %s)" % auto_name, func(): return settings.quality < 0, func(): settings.quality = -1; _emit("quality"))
+	_toggle(gq, "Low (fastest)", func(): return settings.quality == 0, func(): settings.quality = 0; _emit("quality"))
+	_toggle(gq, "Medium", func(): return settings.quality == 1, func(): settings.quality = 1; _emit("quality"))
+	_toggle(gq, "High (most detail)", func(): return settings.quality == 2, func(): settings.quality = 2; _emit("quality"))
+
+	_page("Sound")
+	_section("Volume")
+	_slider("Engine", settings.engine_volume, func(v): settings.engine_volume = v; changed.emit("volume"))
+	_slider("Effects", settings.effects_volume, func(v): settings.effects_volume = v; changed.emit("volume"))
+	_slider("Music", settings.music_volume, func(v): settings.music_volume = v; changed.emit("volume"))
+
+	_page("Grown-ups")
+	_section("Parental controls")
+	var pc := _row()
+	_toggle(pc, "Play time limit and PIN", func(): return false, func(): changed.emit("parental"))
+	_section("For grown-ups")
+	var par := _row()
+	_toggle(par, "Unlock all cars", func(): return settings.unlock_all, func(): settings.unlock_all = not settings.unlock_all; _emit("unlock"))
+	var credits := Label.new()
+	credits.text = "3D models: Kenney (kenney.nl), Vuena toy cars and Kayque Rotondo rally cars, all CC0.  Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0; engine recordings by CryHam (Stunt Rally, made in engine-sim), CC BY 4.0; Kenney (CC0); and our own."
+	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits.add_theme_font_size_override("font_size", 18)
+	credits.add_theme_color_override("font_color", Color("667"))
+	_box.add_child(credits)
+
+var _toggles: Array = []
+var _garage_buttons: Array = []
+var _coins_label: Label
+
+## Buy a garage item with stars, or fit / take off one you already have.
+func _on_garage(item: Dictionary) -> void:
+	var id: String = item.id
+	if settings.garage_owned.has(id):
+		var on: Array = settings.garage_on.duplicate()
+		if on.has(id):
+			on.erase(id)
+		else:
+			on.append(id)
+		settings.garage_on = on
+		_emit("garage")
+		return
+	if settings.coins() < int(item.cost):
+		changed.emit("locked")
+		return
+	settings.stars_spent += int(item.cost)
+	var owned: Array = settings.garage_owned.duplicate()
+	owned.append(id)
+	settings.garage_owned = owned
+	var on2: Array = settings.garage_on.duplicate()
+	on2.append(id)
+	settings.garage_on = on2
+	_emit("garage")
+var _steppers: Array = []
+
+## Turn a maths operation on or off (at least one always stays on).
+func _flip_op(key: String) -> void:
+	var on: bool = settings.get(key)
+	var count := int(settings.maths_add) + int(settings.maths_sub) + int(settings.maths_mul)
+	if on and count <= 1:
+		changed.emit("locked")
+		return
+	settings.set(key, not on)
+	_emit("maths_opts")
+
+## A "-  value  +" row for a whole number.
+func _stepper(label: String, getter: Callable, setter: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(380, 0)
+	row.add_child(l)
+	var minus := Button.new()
+	minus.text = "-"
+	minus.custom_minimum_size = Vector2(80, 70)
+	row.add_child(minus)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(90, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val.add_theme_font_size_override("font_size", 34)
+	row.add_child(val)
+	var plus := Button.new()
+	plus.text = "+"
+	plus.custom_minimum_size = Vector2(80, 70)
+	row.add_child(plus)
+	var step := func(dir: int):
+		var v: int = getter.call()
+		var by := 5 if (v >= 20 and dir > 0) or (v > 20 and dir < 0) else 1
+		setter.call(v + dir * by)
+		_emit("maths_opts")
+	minus.pressed.connect(step.bind(-1))
+	plus.pressed.connect(step.bind(1))
+	_box.add_child(row)
+	_steppers.append([val, getter])
+
+func _toggle(parent: Control, text: String, is_on: Callable, on_press: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(260, 70)
+	b.pressed.connect(on_press)
+	parent.add_child(b)
+	_toggles.append([b, is_on])
+
+func _slider(label: String, value: float, on_change: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.01
+	s.value = value
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(0, 60)
+	s.value_changed.connect(on_change)
+	row.add_child(s)
+	_box.add_child(row)
+
+## Car pictures arrive a moment after the menu opens.
+func refresh_thumbs(thumbs: Dictionary) -> void:
+	_thumbs = thumbs
+	for id in _car_buttons:
+		if thumbs.has(id):
+			(_car_buttons[id] as Button).icon = thumbs[id]
+
+func _emit(what: String) -> void:
+	refresh()
+	changed.emit(what)
+
+func _on_car(id: String) -> void:
+	var c := GameData.car_by_id(id)
+	if not settings.is_unlocked(c):
+		changed.emit("locked")
+		return
+	settings.car_id = id
+	settings.police_mode = false
+	_emit("car")
+
+func _on_colour(i: int) -> void:
+	settings.colour = i
+	_emit("colour")
+
+func refresh() -> void:
+	for c in GameData.CARS:
+		var b: Button = _car_buttons[c.id]
+		var unlocked := settings.is_unlocked(c)
+		b.text = c.label if unlocked else "%s\n%d stars" % [c.label, c.stars]
+		b.modulate = Color.WHITE if unlocked else Color(1, 1, 1, 0.55)
+		var sel: bool = c.id == settings.car_id and not settings.police_mode
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if sel else Color("e9f1ff")))
+	for i in _colour_buttons.size():
+		var b: Button = _colour_buttons[i]
+		b.text = "✓" if i == settings.colour else ""
+		b.add_theme_color_override("font_color", Color.BLACK if i in [2, 8] else Color.WHITE)
+	for e in _engine_buttons:
+		var b: Button = _engine_buttons[e]
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if e == settings.engine_sound else Color("e9f1ff")))
+	if _coins_label != null:
+		_coins_label.text = "You have %d stars to spend" % settings.coins()
+	for gb in _garage_buttons:
+		var b: Button = gb[0]
+		var it: Dictionary = gb[1]
+		var owned: bool = settings.garage_owned.has(it.id)
+		var on: bool = settings.garage_on.has(it.id) and owned
+		if not owned:
+			b.text = "%s\n%d stars" % [it.label, it.cost]
+		else:
+			b.text = "%s\n%s" % [it.label, "fitted" if on else "tap to fit"]
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if on else (Color("e9f1ff") if owned else Color("f4e4ff"))))
+		b.modulate = Color.WHITE if owned or settings.coins() >= int(it.cost) else Color(1, 1, 1, 0.55)
+	for st in _steppers:
+		(st[0] as Label).text = str(st[1].call())
+	for t in _toggles:
+		var b: Button = t[0]
+		var on: bool = t[1].call()
+		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if on else Color("e9f1ff")))
