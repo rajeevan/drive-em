@@ -23,7 +23,20 @@ trap 'rm -rf "$work"' EXIT
 keystore="$work/signing.keystore"
 
 if [ -n "${KEYSTORE_BASE64:-}" ]; then
-  printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+  # Check the key before the long build: Godot only reports a wrong username or password.
+  problem=""
+  if ! printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2> /dev/null; then
+    problem="is not base64 text"
+  elif ! keytool -exportcert -keystore "$keystore" -storepass android -alias androiddebugkey \
+      > "$work/cert" 2> /dev/null; then
+    problem="is not the game's keystore, or was only partly pasted"
+  elif [ "$(sha256sum < "$work/cert" | cut -d' ' -f1)" != "$EXPECTED_CERT" ]; then
+    problem="holds a different key than earlier versions were signed with"
+  fi
+  if [ -n "$problem" ]; then
+    echo "::error::The ANDROID_KEYSTORE_BASE64 secret $problem. See docs/releasing.md."
+    exit 1
+  fi
 elif [ "${REQUIRE_KEYSTORE:-}" = "true" ]; then
   echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing, so the APK can't be signed. See docs/releasing.md."
   exit 1
@@ -59,8 +72,4 @@ godot --headless --path "$repo/godot" --export-release Android "$apk"
 cert=$("$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk" \
   | sed -n 's/^.*certificate SHA-256 digest: //p' | head -1)
 echo "Signed with certificate $cert"
-if [ -n "${KEYSTORE_BASE64:-}" ] && [ "$cert" != "$EXPECTED_CERT" ]; then
-  echo "::error::ANDROID_KEYSTORE_BASE64 holds a different key than earlier versions were signed with."
-  exit 1
-fi
 ls -lh "$apk"

@@ -26,7 +26,7 @@ only uses the network to play together on the same Wi-Fi.
 Needs Android 7.0 or newer with an ARM processor, which nearly every tablet has.
 
 1. Get the APK: [build it yourself](#build-the-android-app), or download it from
-   [Releases](https://github.com/rajeevan/drive-em/releases) when one is published there.
+   [Releases](https://github.com/rajeevan/little-drivers/releases) when one is published there.
 2. Open the APK on the tablet. Android asks once to allow installing apps from that source.
 3. To update, install the newer APK over the old one. Stars and settings are kept.
 
