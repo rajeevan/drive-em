@@ -148,6 +148,9 @@ they are signed with the same key.
 For a new version, raise `version/code` and `version/name` in `godot/export_presets.cfg` and
 `config/version` in `godot/project.godot`.
 
+Publishing a release on GitHub builds the APK and attaches it to that release. See
+[docs/releasing.md](docs/releasing.md) for the steps and the one-time signing setup.
+
 ## Tests
 
     godot --headless --path godot --script tests/run_tests.gd
@@ -163,7 +166,7 @@ is well. The tests for racing, Wi-Fi play and the rest are listed in
 | [`godot/`](godot/README.md) | **The game (3D, version 0.6 and up). All new work happens here.** |
 | [`godot2d/`](godot2d/README.md) | The earlier 2D version with a 3D look (0.5), kept for reference |
 | `app/` and the Gradle files | The first Kotlin and OpenGL version (0.1 to 0.3), kept for reference |
-| `docs/` | Pictures for this page |
+| `docs/` | Pictures for this page, and [how to make a release](docs/releasing.md) |
 
 ## Licence and credits
 
