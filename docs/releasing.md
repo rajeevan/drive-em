@@ -17,12 +17,16 @@ earlier versions were signed with. After correcting it, open the failed run unde
 Re-run jobs > Re-run failed jobs. There is no need to make the release again.
 
 ## Each release
-1. In `godot/export_presets.cfg`, raise `version/code` by one and set `version/name`. Set
-   `config/version` in `godot/project.godot` to the same name. Merge that into `main`.
-2. On GitHub, open Releases > Draft a new release, create a tag such as `v0.16.0` on `main`, and
+1. On GitHub, open Releases > Draft a new release, create a tag such as `v0.17.0` on `main`, and
    press Publish release.
-3. The build runs the game's tests first. When it is done, `little-drivers-v0.16.0.apk` appears
+2. The build runs the game's tests first. When it is done, `little-drivers-v0.17.0.apk` appears
    under the release's assets.
+
+The game's version comes from the tag, so there is no version number to change first. The tag must be
+three numbers, such as `v0.17.0`, and higher than the last release: Android refuses to install an
+older version over a newer one. The build sets the version only inside the APK and commits nothing,
+so the version in `godot/export_presets.cfg` can lag behind. It is used only for builds without a
+release.
 
 Saving a draft builds nothing; publishing does. Tags on commits from before this workflow was added
 don't build an APK.

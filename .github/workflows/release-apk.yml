@@ -65,6 +65,7 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           REQUIRE_KEYSTORE: ${{ github.event_name == 'release' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: .github/scripts/build-apk.sh build
 
       - name: Attach the APK to the release
@@ -72,9 +73,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: |
-          [ -f "build/little-drivers-$TAG.apk" ] || echo "::warning::The release is called $TAG, but the version in godot/export_presets.cfg is different."
-          gh release upload "$TAG" build/*.apk --clobber
+        run: gh release upload "$TAG" build/*.apk --clobber
 
       - name: Keep the APK with this run
         if: github.event_name != 'release'
