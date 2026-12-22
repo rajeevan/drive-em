@@ -2,8 +2,8 @@ class_name SettingsPanel
 extends Control
 ## The settings menu behind the gear icon, in tabs down the left side: Car,
 ## Garage, Play, World, View, Sound and Grown-ups. Big buttons for small hands.
-## On the View tab the menu shrinks to the bottom so you can see the game
-## change as you adjust the zoom and camera.
+## "Adjust zoom" on the View tab hides the menu and shows only the game with a
+## tall zoom bar on the right and a big OK button that returns to the menu.
 
 signal changed(what: String)
 signal closed
@@ -22,7 +22,7 @@ var _scroll: ScrollContainer
 static var last_tab := "Car"
 const TABS := ["Car", "Garage", "Play", "World", "View", "Sound", "Grown-ups"]
 ## Tabs that show the game above the menu while you change things.
-const PEEK_TABS := ["View"]
+const PEEK_TABS := []
 var _thumbs := {}
 
 func setup(s: GameSettings, thumbs := {}) -> void:
@@ -148,6 +148,70 @@ func _show_tab(t: String) -> void:
 	_panel.self_modulate = Color(1, 1, 1, 0.92 if peek else 1.0)
 	_scroll.scroll_vertical = 0
 
+## Zoom screen: the menu hides, a tall bar and a big OK button stay on the right.
+var zoom_mode := false
+var _zoom_ui: Control
+
+func begin_zoom() -> void:
+	if zoom_mode:
+		return
+	zoom_mode = true
+	_dim.visible = false
+	_panel.visible = false
+	_zoom_ui = Control.new()
+	_zoom_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_zoom_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_zoom_ui)
+	var col := PanelContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	col.offset_left = -150; col.offset_right = -20; col.offset_top = 20; col.offset_bottom = -20
+	_zoom_ui.add_child(col)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	col.add_child(v)
+	v.add_child(_zoom_label("Far"))
+	var sl := VSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.01
+	sl.value = inverse_lerp(0.6, 1.6, settings.zoom)
+	sl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sl.custom_minimum_size = Vector2(70, 0)
+	sl.value_changed.connect(func(x): settings.zoom = lerpf(0.6, 1.6, x); changed.emit("zoom"))
+	v.add_child(sl)
+	v.add_child(_zoom_label("Near"))
+	# the big OK sits in the middle of the right side, left of the bar
+	var ok := Button.new()
+	ok.text = "OK"
+	ok.add_theme_font_size_override("font_size", 64)
+	ok.add_theme_color_override("font_color", Color.WHITE)
+	ok.add_theme_stylebox_override("normal", _box_style(Color("38b000"), 30))
+	ok.add_theme_stylebox_override("hover", _box_style(Color("4cc400"), 30))
+	ok.add_theme_stylebox_override("pressed", _box_style(Color("2d8c00"), 30))
+	ok.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	ok.offset_left = -400; ok.offset_right = -170; ok.offset_top = -100; ok.offset_bottom = 100
+	ok.pressed.connect(end_zoom)
+	_zoom_ui.add_child(ok)
+	changed.emit("tab")
+
+func _zoom_label(s: String) -> Label:
+	var l := Label.new()
+	l.text = s
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 30)
+	return l
+
+func end_zoom() -> void:
+	if not zoom_mode:
+		return
+	zoom_mode = false
+	_zoom_ui.queue_free()
+	_zoom_ui = null
+	_panel.visible = true
+	_show_tab(last_tab)
+	changed.emit("tab")
+
 ## True while the menu is small and the game shows above it.
 func peeking() -> bool:
 	return PEEK_TABS.has(last_tab)
@@ -181,6 +245,11 @@ func _make_theme() -> Theme:
 	t.set_stylebox("slider", "HSlider", _box_style(Color("dde6f5"), 10, 6))
 	t.set_stylebox("grabber_area", "HSlider", grab)
 	t.set_stylebox("grabber_area_highlight", "HSlider", grab)
+	t.set_stylebox("slider", "VSlider", _box_style(Color("dde6f5"), 10, 6))
+	t.set_stylebox("grabber_area", "VSlider", grab)
+	t.set_stylebox("grabber_area_highlight", "VSlider", grab)
+	t.set_icon("grabber", "VSlider", _circle_icon(Color("3a86ff"), 30))
+	t.set_icon("grabber_highlight", "VSlider", _circle_icon(Color("5a9cff"), 30))
 	t.set_icon("grabber", "HSlider", _circle_icon(Color("3a86ff"), 22))
 	t.set_icon("grabber_highlight", "HSlider", _circle_icon(Color("5a9cff"), 22))
 	return t
@@ -350,9 +419,23 @@ func _build() -> void:
 
 	_page("View")
 	_section("Zoom")
-	_slider("Near  /  far", inverse_lerp(0.6, 1.6, settings.zoom), func(v): settings.zoom = lerpf(0.6, 1.6, v); changed.emit("zoom"))
+	var zrow := _row()
+	var zb := Button.new()
+	zb.text = "Adjust zoom"
+	zb.custom_minimum_size = Vector2(300, 80)
+	zb.add_theme_font_size_override("font_size", 34)
+	zb.pressed.connect(begin_zoom)
+	zrow.add_child(zb)
 
-	_section("Steering dial")
+	_section("Controls")
+	var kind := _row()
+	_toggle(kind, "Steering dial", func(): return not settings.gamepad, func(): settings.gamepad = false; _emit("dial"))
+	_toggle(kind, "Gamepad buttons", func(): return settings.gamepad, func(): settings.gamepad = true; _emit("dial"))
+	var note2 := Label.new()
+	note2.text = "Gamepad: steer left and right on the left, go and reverse on the right."
+	note2.add_theme_font_size_override("font_size", 24)
+	note2.add_theme_color_override("font_color", Color("5b6b85"))
+	_box.add_child(note2)
 	var side := _row()
 	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))

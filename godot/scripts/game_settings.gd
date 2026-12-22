@@ -9,6 +9,7 @@ var engine_volume := 0.8
 var effects_volume := 0.9
 var music_volume := 0.5
 var zoom := 1.0
+var gamepad := false      # gamepad-style buttons instead of the dial
 var engine_sound := "auto"
 var car_id := "sedan"
 var colour := 0
@@ -79,7 +80,7 @@ func load_settings() -> void:
 	quality = cf.get_value("s", "quality", quality)
 	auto_level = cf.get_value("s", "auto_level", auto_level)
 	map = cf.get_value("s", "map", map)
-	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id", "race_track", "kart_animal"]:
+	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id", "race_track", "kart_animal", "gamepad"]:
 		set(k, cf.get_value("s", k, get(k)))
 	if not map in World.MAPS:
 		map = "town"
@@ -89,7 +90,7 @@ func save() -> void:
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
 			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level",
 			"delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on",
-			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id", "race_track", "kart_animal"]:
+			"fuel_on", "maths_on", "maths_add", "maths_sub", "maths_mul", "maths_min", "maths_max", "maths_tables", "map_seed", "boat_id", "race_track", "kart_animal", "gamepad"]:
 		cf.set_value("s", k, get(k))
 	cf.save(PATH)
 

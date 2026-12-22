@@ -455,7 +455,7 @@ func _process(delta: float) -> void:
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
-		hud.absolute = not (settings.turn_view or settings.rider_view)
+		hud.absolute = not (settings.turn_view or settings.rider_view or settings.gamepad)
 		hud.keyboard_drive()
 		steer = hud.steer
 		throttle = hud.throttle
@@ -1595,7 +1595,10 @@ func _notification(what: int) -> void:
 			elif _confirm_box != null:
 				_close_confirm()
 			elif panel != null:
-				_close_settings()
+				if panel.zoom_mode:
+					panel.end_zoom()
+				else:
+					_close_settings()
 			elif pause_menu != null:
 				_close_pause()
 			else:

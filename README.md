@@ -38,6 +38,8 @@ version first fixes that, but it also erases the stars and settings.
 ### Controls
 
 - **Driving dial:** the car drives where your finger points, and faster further from the centre.
+- **Gamepad buttons (optional):** in Settings > View, choose "Gamepad buttons": steer left and right on the left, go and reverse on the right, plus the horn and boost buttons.
+- **Zoom:** Settings > View > "Adjust zoom" hides the menu so you see only the game, with a tall zoom bar on the right and a big OK button that returns to Settings.
   To go the other way it brakes first, then turns or reverses.
 - **Yellow button:** the horn. The fire truck, ambulance, ice cream van and tractor have their own.
 - **Orange boost button:** on the Race Track. It refills slowly, and faster with stars.
