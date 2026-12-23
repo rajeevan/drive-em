@@ -5,6 +5,8 @@ static var _star: ImageTexture
 static var _bubble: ImageTexture
 static var _flame: ImageTexture
 static var _glow: ImageTexture
+static var _ghost: ImageTexture
+static var _bat: ImageTexture
 
 ## Racing flames for the side of a car (pointing towards +x = the back).
 static func flame() -> ImageTexture:
@@ -86,6 +88,97 @@ static func star() -> ImageTexture:
 	img.generate_mipmaps()
 	_star = ImageTexture.create_from_image(img)
 	return _star
+
+## A friendly little ghost: white sheet, big dark eyes, a smile and pink cheeks, with a
+## soft lilac glow. Floats in the Ghost Town where the stars would be.
+static func ghost() -> ImageTexture:
+	if _ghost != null:
+		return _ghost
+	var n := 192
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var cx := n * 0.5
+	var rad := n * 0.27
+	var cy := n * 0.42
+	var arms := [Vector2(cx - rad * 1.02, n * 0.58), Vector2(cx + rad * 1.02, n * 0.58)]
+	for y in n:
+		for x in n:
+			var px := x + 0.5
+			var py := y + 0.5
+			var col := Color(0, 0, 0, 0)
+			var bottom := n * 0.76 + n * 0.045 * cos((px - cx) / rad * 3.0 * PI)
+			var inside := false
+			var edge := 99.0   # how far inside the outline (px)
+			if py <= cy:
+				var d := Vector2(px, py).distance_to(Vector2(cx, cy))
+				inside = d <= rad
+				edge = rad - d
+			elif absf(px - cx) <= rad and py <= bottom:
+				inside = true
+				edge = minf(rad - absf(px - cx), bottom - py)
+			for a in arms:
+				var ad := Vector2(px, py).distance_to(a)
+				if ad <= n * 0.05:
+					inside = true
+					edge = maxf(edge if edge < 99.0 else 0.0, n * 0.05 - ad)
+			if inside:
+				var k := clampf((py - cy) / (bottom - cy), 0.0, 1.0)
+				col = Color(1.0, 1.0, 1.0).lerp(Color(0.82, 0.8, 0.98), k * 0.8)
+				if edge < 3.0:
+					col = col.lerp(Color(0.62, 0.55, 0.9), 1.0 - edge / 3.0)
+				# eyes
+				for sx in [-1.0, 1.0]:
+					var e := Vector2((px - (cx + sx * rad * 0.42)) / (n * 0.034), (py - n * 0.4) / (n * 0.056))
+					if e.length() < 1.0:
+						col = Color(0.14, 0.08, 0.26)
+						if Vector2(e.x + 0.3, e.y + 0.35).length() < 0.32:
+							col = Color(1, 1, 1)
+				# smile
+				var md := Vector2(px, py).distance_to(Vector2(cx, n * 0.45))
+				if absf(md - n * 0.07) < 1.8 and py > n * 0.47:
+					col = Color(0.3, 0.16, 0.42)
+				# cheeks
+				for sx in [-1.0, 1.0]:
+					if Vector2(px, py).distance_to(Vector2(cx + sx * rad * 0.72, n * 0.49)) < n * 0.036:
+						col = col.lerp(Color(1.0, 0.6, 0.75), 0.7)
+			else:
+				var g := clampf(1.0 - Vector2(px, py).distance_to(Vector2(cx, n * 0.5)) / (n * 0.5), 0.0, 1.0)
+				col = Color(0.7, 0.6, 1.0, g * g * 0.5)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	_ghost = ImageTexture.create_from_image(img)
+	return _ghost
+
+## A little bat with its wings out (dark purple, orange eyes), for the sky.
+static func bat() -> ImageTexture:
+	if _bat != null:
+		return _bat
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var right := [Vector2(0.0, -0.10), Vector2(0.045, -0.18), Vector2(0.075, -0.08), Vector2(0.2, -0.13), Vector2(0.44, -0.22),
+		Vector2(0.4, -0.05), Vector2(0.33, 0.04), Vector2(0.27, 0.0), Vector2(0.2, 0.1), Vector2(0.12, 0.04), Vector2(0.06, 0.13)]
+	var pts := PackedVector2Array()
+	var c := Vector2(n, n) * 0.5
+	for p in right:
+		pts.append(c + p * n)
+	pts.append(c + Vector2(0.0, 0.17) * n)
+	for i in range(right.size() - 1, -1, -1):
+		pts.append(c + Vector2(-right[i].x, right[i].y) * n)
+	for y in n:
+		for x in n:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var d := _poly_dist(p, pts)
+			var col := Color(0, 0, 0, 0)
+			if d < 0.0:
+				col = Color(0.1, 0.05, 0.16)
+				for sx in [-1.0, 1.0]:
+					if p.distance_to(c + Vector2(sx * 0.03, -0.06) * n) < 2.2:
+						col = Color(1.0, 0.65, 0.15)
+			elif d < 1.0:
+				col = Color(0.1, 0.05, 0.16, 1.0 - d)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	_bat = ImageTexture.create_from_image(img)
+	return _bat
 
 ## A soft white disc with a darker ring: the background of a maths answer.
 static func bubble() -> ImageTexture:

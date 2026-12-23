@@ -8,6 +8,7 @@ const CARDS := [
 	["town", "Toy Town", "Drive anywhere!", Color("5cc46b")],
 	["seaside", "Seaside", "Beaches, boats and the sea", Color("3f9fd6")],
 	["dunes", "Sand Dunes", "Cactus and big sand hills", Color("d49a4a")],
+	["ghost", "Ghost Town", "Bat-mobile and ghosts!", Color("6b3fa0")],
 	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
 	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],

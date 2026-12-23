@@ -180,7 +180,7 @@ func _ready() -> void:
 	add_child(music)
 	ambience = AudioStreamPlayer.new()
 	add_child(ambience)
-	for z in ["town", "candy", "safari", "farm", "beach"]:
+	for z in ["town", "candy", "safari", "farm", "beach", "ghost"]:
 		var m: AudioStreamOggVorbis = load("res://assets/sounds/music/%s.ogg" % z)
 		m.loop = true
 		_music_streams[z] = m
@@ -229,7 +229,7 @@ func _ready() -> void:
 
 ## Police chase only lives in the town.
 func _police_on() -> bool:
-	return settings.police_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "race"
+	return settings.police_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "race" and world.map_id != "ghost"
 
 # ------------------------------------------------------------------ map picker
 
@@ -276,6 +276,14 @@ func _on_map_picked(id: String) -> void:
 		hud.zone_name = world.title
 		hud.zone_time = 3.0
 		return
+	if id == "ghost" and settings.car_id != "batmobile":
+		# the Ghost Town is ridden in the Bat-mobile; the old car comes back when you leave
+		settings.prev_car = settings.car_id
+		settings.car_id = "batmobile"
+		settings.police_mode = false
+	elif id != "ghost" and settings.map == "ghost" and settings.car_id == "batmobile" and settings.prev_car != "":
+		settings.car_id = settings.prev_car
+		settings.prev_car = ""
 	settings.map = id
 	settings.save()
 	if net != null and net.is_client():
@@ -302,6 +310,10 @@ func apply_graphics() -> void:
 	environment.fog_depth_begin = world.view_range() * 0.55
 	environment.fog_depth_end = world.view_range() * 0.95
 	camera.far = world.view_range() + 60.0
+	if world.map_id == "ghost":
+		# misty: the haunted streets fade into purple fog close by
+		environment.fog_depth_begin = world.view_range() * 0.3
+		environment.fog_depth_end = world.view_range() * 0.8
 	if world.map_id == "race":
 		# race tracks are long and high up: see further, fog starts later
 		environment.fog_depth_begin = world.view_range() * 0.9
@@ -404,6 +416,9 @@ func _switch_zone_audio(z: int) -> void:
 	if world.map_id == "sea":
 		m = "beach"
 		a = "amb_beach"
+	if world.map_id == "ghost":
+		m = "ghost"
+		a = "amb_chimes"
 	music.stream = _music_streams[m]
 	music.play()
 	ambience.stream = _amb_streams[a]
@@ -1073,7 +1088,7 @@ func _update_guide(dt: float) -> void:
 
 ## Special vehicles play their own real-world horn or siren.
 const SPECIAL_HORNS := {"fire": "siren_fire", "ambulance": "siren_amb", "icecream": "icecream_chime",
-	"tractor": "tractor_horn", "garbage": "air_horn", "monster": "air_horn", "pickup": "horn_beep"}
+	"tractor": "tractor_horn", "garbage": "air_horn", "monster": "air_horn", "pickup": "horn_beep", "batmobile": "spooky_horn"}
 
 func _on_horn() -> void:
 	var kind := "horn_beep"
@@ -1093,7 +1108,11 @@ func _on_horn() -> void:
 func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 	match kind:
 		"star":
-			sfx.play("star", 0.32, randf_range(0.96, 1.08), 0.06)   # a soft little ting
+			if world.map_id == "ghost":
+				sfx.play("ghost_pop", 0.85, randf_range(0.9, 1.15), 0.06)   # a cheerful "boo!"
+				sfx.play("star", 0.25, randf_range(1.2, 1.4), 0.06)
+			else:
+				sfx.play("star", 0.32, randf_range(0.96, 1.08), 0.06)   # a soft little ting
 			hud.stars += 1
 			hud.star_pop = 1.0
 			var before := _unlocked_count()
@@ -1105,7 +1124,7 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 				sfx.play("levelup", 0.9)
 				effects.confetti(_cp3(), 120)
 		"all_stars":
-			hud.message = "All the stars! Hooray!"
+			hud.message = "All the ghosts! Boo-hooray!" if world.map_id == "ghost" else "All the stars! Hooray!"
 			hud.message_time = 3.5
 			sfx.play("victory")
 			effects.confetti(pos, 150)

@@ -10,6 +10,11 @@ func check(cond: bool, what: String) -> void:
 		print("  FAIL ", what)
 		failures += 1
 
+## Effects that make no particles (they need a running scene tree).
+class QuietEffects extends Effects:
+	func sparkle(_pos: Vector3, _colour := Color.WHITE) -> void:
+		pass
+
 func _init():
 	world = World.new()
 	root.add_child(world)
@@ -33,6 +38,7 @@ func _init():
 	test_delivery()
 	test_new_maps()
 	test_new_town()
+	test_ghost_town()
 	test_sea()
 	print("FAILURES: ", failures)
 	quit(1 if failures > 0 else 0)
@@ -475,7 +481,7 @@ func test_delivery():
 	check(d.done == 1 and d.state == "to_shop", "driving to the door delivers it")
 
 func test_new_maps():
-	for m in ["seaside", "dunes"]:
+	for m in ["seaside", "dunes", "ghost"]:
 		print(m)
 		var w := World.new()
 		root.add_child(w)
@@ -527,6 +533,57 @@ func test_new_town():
 		check(steep < 0.25, "hills are gentle (steepest %.2f)" % steep)
 		check(not w.theme_park.is_empty(), "theme park is there")
 		w.queue_free()
+
+## Ghost Town: floating ghosts instead of stars, the Bat-mobile, a night that never ends.
+func test_ghost_town():
+	print("ghost town")
+	var w := World.new()
+	root.add_child(w)
+	w.generate(7, "ghost")
+	check(World.tint != Color.WHITE, "houses and trees are tinted dusky")
+	check(w.ghost_props.size() > 80, "pumpkins and gravestones (%d)" % w.ghost_props.size())
+	check(w.lamps.size() > 10, "street lamps for the night (%d)" % w.lamps.size())
+	var fx := QuietEffects.new()
+	root.add_child(fx)
+	var ex := Extras.new()
+	root.add_child(ex)
+	ex.setup(w, fx)
+	check(ex.stars.size() == Extras.STAR_COUNT, "30 ghosts out")
+	check(ex.stars[0].star.texture == FlatArt.ghost(), "the pickups are ghosts")
+	check(ex._bats.size() > 5, "bats flutter about")
+	# drive through a ghost: it is knocked down and collected
+	var car := CarPhysics.new()
+	var g: Dictionary = ex.stars[0]
+	car.x = g.pos.x
+	car.z = g.pos.y
+	var got := [0]
+	ex.fun.connect(func(kind, _p, _d): if kind == "star": got[0] += 1)
+	ex.update(0.016, car)
+	check(got[0] == 1 and g.gone, "driving into a ghost collects it")
+	check(ex._falling.size() == 1, "and knocks it down")
+	for i in 60:
+		ex.update(0.016, car)
+	check(ex._falling.is_empty(), "the knocked ghost fades away")
+	var bat := GameData.car_by_id("batmobile")
+	check(bat.get("extra", "") == "bat" and bat.stars == 0, "the Bat-mobile is there from the start")
+	# the night is locked, whatever the time of day setting says
+	var env := Environment.new()
+	env.sky = Sky.new()
+	env.sky.sky_material = ProceduralSkyMaterial.new()
+	var sun := DirectionalLight3D.new()
+	var settings := GameSettings.new()
+	settings.daytime = "day"
+	var vis := CarVisual.new()
+	root.add_child(vis)
+	var sk := SkyWeather.new()
+	root.add_child(sk)
+	sk.setup(settings, w, env, sun, vis, 1)
+	check(sk.night > 0.99, "it is always night")
+	check(env.ambient_light_energy > 0.4, "but never pitch black (ambient %.2f)" % env.ambient_light_energy)
+	var t := World.new()
+	root.add_child(t)
+	t.generate(7, "town")
+	check(World.tint == Color.WHITE, "other maps are not tinted")
 
 func test_sea():
 	print("open sea")

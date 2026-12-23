@@ -42,6 +42,7 @@ All in `scripts/`:
 | `world.gd` | Generates the open maps: roads, hills, buildings, trees, collisions |
 | `run_track.gd` | Safari Run and Jungle Run |
 | `sea_world.gd`, `sea_fun.gd` | Open Sea and its gate trails |
+| `ghost_props.gd` | Pumpkins and gravestones of the Ghost Town (the rest is in `world.gd`, `sky_weather.gd`, `extras.gd`) |
 | `race_track.gd`, `race_game.gd`, `race_results.gd` | Race tracks, racing and the results card |
 | `kart_model.gd`, `animal_driver.gd` | Go-karts and their animal drivers |
 | `theme_park.gd`, `water_park.gd` | Rollercoaster and water slide rides |

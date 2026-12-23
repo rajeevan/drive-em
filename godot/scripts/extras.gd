@@ -12,6 +12,7 @@ const STAR_COUNT := 30
 const BOOST_TIME := 3.0
 const PICK_R := 5.5    # drive close to a star to get it, no need to hit it
 const MAGNET_R := 9.0  # stars this close drift toward the car
+const GHOST_H := 2.7   # the Ghost Town's floating ghosts hover a bit higher than stars
 
 var world: World
 var effects: Effects
@@ -52,6 +53,8 @@ func setup(w: World, fx: Effects) -> void:
 	_build_loose()
 	if world.is_run():
 		_build_run()
+	if world.map_id == "ghost":
+		_build_ghost_bats()
 	if world.map_id != "race":   # the race track has its own stars along the track
 		spawn_stars()
 
@@ -98,15 +101,16 @@ func spawn_stars(spots: Array = []) -> void:
 		# a flat star that always faces the camera, floating above the ground (no ground
 		# disc or shadow, so nothing flickers on the road underneath)
 		var st := Sprite3D.new()
-		st.texture = FlatArt.star()
+		var ghostly := world.map_id == "ghost"
+		st.texture = FlatArt.ghost() if ghostly else FlatArt.star()
 		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		st.shaded = false
-		st.pixel_size = 3.6 / 128.0
-		st.position.y = 1.9
+		st.pixel_size = 4.4 / 192.0 if ghostly else 3.6 / 128.0
+		st.position.y = GHOST_H if ghostly else 1.9
 		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		st.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		holder.add_child(st)
-		stars.append({"node": holder, "star": st, "pos": p, "gone": gone, "phase": rng.randf() * TAU})
+		stars.append({"node": holder, "star": st, "pos": p, "gone": gone, "phase": rng.randf() * TAU, "h": st.position.y})
 		holder.visible = not gone
 	stars_spawned.emit()
 
@@ -310,6 +314,8 @@ func _build_balloons() -> void:
 		root.position = Vector3(p.x, 0, p.y)
 		add_child(root)
 		var c: Color = GameData.COLOURS[rng.randi() % 8]
+		if world.map_id == "ghost":
+			c = [Color("ff7a1a"), Color("8a4fd6"), Color("7ed321"), Color("ff7a1a")][rng.randi() % 4]
 		var m := _mat(c, 0.1, 0.12)
 		m.rim_enabled = true
 		m.rim = 0.6
@@ -499,6 +505,8 @@ func update(dt: float, car: CarPhysics) -> void:
 		zone = z
 		fun.emit("zone", Vector3(cx, 0, cz), z)
 
+	_update_ghosts(dt, cp)
+
 	# stars
 	for si in stars.size():
 		var s: Dictionary = stars[si]
@@ -506,7 +514,7 @@ func update(dt: float, car: CarPhysics) -> void:
 			continue
 		var st: Sprite3D = s.star
 		# bob up and down and gently pulse
-		st.position.y = 1.9 + 0.35 * sin(time * 3.0 + s.phase)
+		st.position.y = float(s.h) + 0.35 * sin(time * 3.0 + s.phase)
 		st.scale = Vector3.ONE * (1.0 + 0.07 * sin(time * 5.0 + s.phase))
 		# close by is enough: the star floats toward the car, then pops
 		var sd := cp.distance_to(s.pos)
@@ -520,7 +528,11 @@ func update(dt: float, car: CarPhysics) -> void:
 		if sd < PICK_R and car.hop < 2.5:
 			s.gone = true
 			s.node.visible = false
-			effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
+			if world.map_id == "ghost":
+				_ghost_down(Vector3(s.pos.x, 0, s.pos.y) + Vector3(st.position.x, st.position.y, st.position.z), s.pos)
+				effects.sparkle(Vector3(s.pos.x, 0, s.pos.y), Color(0.75, 0.55, 1.0))
+			else:
+				effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
 			fun.emit("star", Vector3(s.pos.x, 0, s.pos.y), stars_left())
 			star_index_taken.emit(si)
 	if stars_on and stars_left() == 0 and not stars.is_empty():
@@ -1041,3 +1053,57 @@ func _update_rival(dt: float, car: CarPhysics) -> void:
 		r.laugh = rng.randf_range(6.0, 12.0)
 		if d < 40.0:
 			fun.emit("rival", Vector3(r.pos.x, 0, r.pos.y), null)
+
+
+# ------------------------------------------------------------------ Ghost Town
+
+var _bats: Array = []        # {node, a, r, h, speed, phase}
+var _falling: Array = []     # {node, v, t, spin}
+
+## A ghost you hit gets knocked flat: it squashes, drops to the ground and fades away.
+func _ghost_down(at: Vector3, from: Vector2) -> void:
+	var g := Sprite3D.new()
+	g.texture = FlatArt.ghost()
+	g.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	g.shaded = false
+	g.pixel_size = 4.4 / 192.0
+	g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	g.transparent = true
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.position = at
+	add_child(g)
+	_falling.append({"node": g, "v": 4.0, "t": 0.0, "from": from})
+
+func _build_ghost_bats() -> void:
+	for i in 14:
+		var b := Sprite3D.new()
+		b.texture = FlatArt.bat()
+		b.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		b.shaded = false
+		b.pixel_size = 1.8 / 128.0
+		b.transparent = true
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(b)
+		_bats.append({"node": b, "a": rng.randf() * TAU, "r": rng.randf_range(10.0, 34.0), "h": rng.randf_range(7.0, 15.0),
+			"speed": rng.randf_range(0.25, 0.6) * (1.0 if i % 2 == 0 else -1.0), "phase": rng.randf() * TAU})
+
+## Bats flutter in circles around the car; knocked ghosts fall and fade.
+func _update_ghosts(dt: float, cp: Vector2) -> void:
+	for b in _bats:
+		b.a += b.speed * dt
+		var n: Sprite3D = b.node
+		n.position = Vector3(cp.x + cos(b.a) * b.r, b.h + sin(time * 1.3 + b.phase) * 1.2, cp.y + sin(b.a) * b.r)
+		n.scale = Vector3(1.0, 0.55 + 0.45 * absf(sin(time * 9.0 + b.phase)), 1.0)
+	for i in range(_falling.size() - 1, -1, -1):
+		var f: Dictionary = _falling[i]
+		f.t += dt
+		var n: Sprite3D = f.node
+		f.v -= 22.0 * dt
+		n.position.y = maxf(n.position.y + f.v * dt, 0.5)
+		var k := clampf(f.t / 0.55, 0.0, 1.0)
+		n.scale = Vector3(1.0 + k * 0.5, 1.0 - k * 0.55, 1.0)
+		n.modulate.a = 1.0 - k
+		if f.t > 0.55:
+			n.queue_free()
+			_falling.remove_at(i)
