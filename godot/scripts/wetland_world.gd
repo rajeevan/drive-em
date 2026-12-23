@@ -157,6 +157,8 @@ func _ground() -> void:
 		hill.material_override = _m(world.pick([Color("8c9a6a"), Color("9aa57a"), Color("7f8f62")]))
 		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world.add_child(hill)
+	# the land's own edge: a fence and a close row of hills along the organic outline
+	world._build_outline_edge([Color("8c9a6a"), Color("9aa57a"), Color("7f8f62")])
 
 # ------------------------------------------------------------------ cottages and boardwalks
 
@@ -276,7 +278,7 @@ func _ponds() -> void:
 		tries += 1
 		var r := world.range_f(9.0, 26.0)
 		var c := Vector2(world.range_f(-World.HALF + 40, World.HALF - 40), world.range_f(-World.HALF + 40, World.HALF - 40))
-		if c.length() < START_CLEAR + r * 1.3 + 6.0:
+		if c.length() < START_CLEAR + r * 1.3 + 6.0 or world.edge_out(c, r + 8.0):
 			continue
 		var ok := true
 		for cot in _cottages:
@@ -441,7 +443,7 @@ func _reeds() -> void:
 			p = pond.c + Vector2(cos(a), sin(a)) * pond_radius(pond, a) * world.range_f(0.9, 1.3)
 		else:
 			p = Vector2(world.range_f(-World.HALF + 10, World.HALF - 10), world.range_f(-World.HALF + 10, World.HALF - 10))
-		if p.length() < START_CLEAR or absf(p.x) > World.HALF - 8.0 or absf(p.y) > World.HALF - 8.0:
+		if p.length() < START_CLEAR or absf(p.x) > World.HALF - 8.0 or absf(p.y) > World.HALF - 8.0 or world.edge_out(p, 8.0):
 			continue
 		if dist_to_boardwalk(p) < 2.8 or world._blocked_raw(p.x, p.y, 0.6):
 			continue
@@ -489,6 +491,8 @@ func _jumps() -> void:
 	while courses < 9 and tries < 400:
 		tries += 1
 		var p := Vector2(world.range_f(-World.HALF + 40, World.HALF - 40), world.range_f(-World.HALF + 40, World.HALF - 40))
+		if world.edge_out(p, 40.0):
+			continue
 		var horizontal := rng.randf() < 0.5
 		var step := Vector2(0, 14.0) if not horizontal else Vector2(14.0, 0)
 		var ok := true

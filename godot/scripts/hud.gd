@@ -712,6 +712,8 @@ func _draw_map(s: float) -> void:
 			for q in line:
 				mp.append(to_map.call(q))
 			draw_polyline(mp, Color(0.4, 0.42, 0.48), 3 * s)
+	if world.outline_on:
+		_draw_map_outline(to_map, s)
 	var blink := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 200.0)
 	for p in star_spots:
 		draw_circle(to_map.call(p), 4 * s, Color(1, 0.85, 0.0, blink))
@@ -733,6 +735,30 @@ func _draw_map(s: float) -> void:
 	draw_colored_polygon(pts, Color(1, 0.2, 0.3))
 	draw_polyline(pts + PackedVector2Array([pts[0]]), Color.WHITE, 2 * s)
 
+
+## Paints the part of the square map beyond the organic outline, so the
+## mini-map shows the real shape of the land.
+func _draw_map_outline(to_map: Callable, s: float) -> void:
+	var half := World.HALF
+	var poly: PackedVector2Array = world.outline_polygon(96)
+	var n := poly.size()
+	var col := Color(0.93, 0.95, 0.93)
+	var rim := Color(1, 1, 1, 0.9)
+	for i in n:
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % n]
+		var da := a.normalized()
+		var db := b.normalized()
+		var oa := da * (half / maxf(absf(da.x), absf(da.y)))
+		var ob := db * (half / maxf(absf(db.x), absf(db.y)))
+		var pts := PackedVector2Array([to_map.call(a), to_map.call(oa)])
+		if (absf(da.x) > absf(da.y)) != (absf(db.x) > absf(db.y)):
+			var m := da + db
+			pts.append(to_map.call(Vector2(signf(m.x) * half, signf(m.y) * half)))
+		pts.append(to_map.call(ob))
+		pts.append(to_map.call(b))
+		draw_colored_polygon(pts, col)
+		draw_line(to_map.call(a), to_map.call(b), Color(0.35, 0.45, 0.35, 0.8), 2 * s)
 
 ## A blue sea tint with bubbles rising, while racing through the sea tube.
 func _draw_underwater() -> void:

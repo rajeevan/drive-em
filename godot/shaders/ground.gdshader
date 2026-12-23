@@ -16,6 +16,12 @@ uniform float warp_a = 0.0;
 uniform vec4 warp_ph = vec4(0.0);
 uniform vec2 warp_k = vec2(1.0);
 
+// organic outline (same maths as World.edge_f()); beyond it the ground turns to hill colour
+uniform bool ol_on = false;
+uniform vec4 ol_a = vec4(3.4, 0.1, 0.0, 0.0);
+uniform vec4 ol_b = vec4(0.0);
+uniform vec3 out_col = vec3(0.43, 0.6, 0.45);
+
 varying vec3 wpos;
 
 global uniform float snow;
@@ -42,6 +48,7 @@ vec2 warp_d(vec2 p) {
 
 void fragment() {
 	vec2 p = wpos.xz;
+	vec2 wpwp = wpos.xz;
 	// back to grid space (two steps are close enough for colours)
 	vec2 g = p - warp_d(p);
 	g = p - warp_d(g);
@@ -99,6 +106,14 @@ void fragment() {
 	float stripes = sand ? 0.0 : step(0.5, fract((p.x + p.y * 0.0) / 10.0)) * 0.05;
 	float n = noise(p * 0.15) * 0.10 + noise(p * 1.3) * 0.05;
 	c *= (1.0 - stripes) * (0.93 + n);
+	}
+	if (ol_on) {
+		vec2 q = abs(wpwp) / 300.0;
+		if (ol_b.y > 0.5 && wpwp.x > 0.0) q.x *= 0.3;
+		float a = atan(wpwp.y, wpwp.x);
+		float sh = sin(2.0 * a + ol_a.z) * 0.4 + sin(3.0 * a + ol_a.w) * 0.4 + sin(5.0 * a + ol_b.x) * 0.2;
+		float f = pow(pow(q.x, ol_a.x) + pow(q.y, ol_a.x), 1.0 / ol_a.x) / (1.0 - ol_a.y * (0.5 + 0.5 * sh));
+		c = mix(c, out_col * (0.9 + noise(wpwp * 0.1) * 0.1), smoothstep(0.995, 1.02, f));
 	}
 	c *= 1.0 - 0.18 * wet;
 	c = mix(c, vec3(0.93, 0.95, 0.98), snow * (0.85 + 0.15 * sin(p.x * 0.7) * sin(p.y * 0.6)));
