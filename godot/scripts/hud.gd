@@ -1,12 +1,12 @@
 class_name Hud
 extends Control
 ## On-screen controls and info, drawn by hand so it stays big, round and
-## friendly: the driving dial, the horn, the speed bar with the gear, the
-## star counter, the settings gear, the mini-map and the police buttons.
-## Multi-touch: one finger can steer while another honks.
+## friendly: the driving dial, the speedometer, the star and trophy
+## counter, the settings gear (top right), the mini-map, the rocket boost
+## button and the police buttons.
+## Multi-touch: one finger can steer while another boosts.
 
 signal settings_pressed
-signal horn_pressed
 signal siren_pressed
 signal lights_toggled
 signal boost_pressed
@@ -28,7 +28,6 @@ var dial_amount := 0.0
 
 # info set by the game each frame
 var speed01 := 0.0
-var gear_label := "1"
 var boosting := false
 var stars := 0
 var stars_left := 0
@@ -79,8 +78,7 @@ var deliveries := 0
 var _drops: Array = []   # {p: Vector2 (0..1), r, age}
 var _wipe_t := 0.0
 
-var _touches := {}        # index -> "dial" / "horn" / ...
-var _horn_down := 0.0
+var _touches := {}        # index -> "dial" / "boost" / ...
 var _icons := {}
 var _font: Font
 
@@ -129,47 +127,46 @@ func pad_center(which: String) -> Vector2:
 		"gas": return Vector2(size.x - 60.0 * s - r, size.y - 50.0 * s - r * 3.0 - 24.0 * s)
 	return Vector2(size.x - 60.0 * s - r, size.y - 50.0 * s - r)
 
-func horn_center() -> Vector2:
+## The bottom-right action spot: boost on the race track, jump for the horse.
+func action_center() -> Vector2:
 	var s := _ui_scale()
 	if _pad():
 		return Vector2(size.x - 365.0 * s, size.y - 120.0 * s)
 	var x := size.x - 230.0 * s if _right_side() else 230.0 * s
 	return Vector2(x, size.y - 120.0 * s)
 
-func horn_radius() -> float:
+func button_radius() -> float:
 	return 78.0 * _ui_scale()
 
 func siren_center() -> Vector2:
-	var h := horn_center()
+	var h := action_center()
 	return h + Vector2(0, -190.0 * _ui_scale())
 
 func boost_center() -> Vector2:
-	var h := horn_center()
-	return h + Vector2(0, -200.0 * _ui_scale())
+	return action_center()
 
 func lights_center() -> Vector2:
-	var h := horn_center()
+	var h := action_center()
 	var dx := -150.0 if _right_side() else 150.0
 	return h + Vector2(dx * _ui_scale(), -110.0 * _ui_scale())
 
-func speedbar_rect() -> Rect2:
+## The speedometer, top left of everything.
+func speedo_rect() -> Rect2:
 	var s := _ui_scale()
-	var w := 34.0 * s
-	var h := 300.0 * s
-	if _pad():
-		return Rect2(70.0 * s, size.y - 320.0 * s - h * 0.85, w, h * 0.85)
-	var x := size.x - 70.0 * s - w if _right_side() else 70.0 * s
-	return Rect2(x, size.y - h - 150.0 * s, w, h)
+	return Rect2(24.0 * s, 18.0 * s, 340.0 * s, 72.0 * s)
 
+## The settings gear: always in the top right corner.
 func gear_icon_rect() -> Rect2:
 	var s := _ui_scale()
-	var w := 84.0 * s
-	return Rect2(size.x * 0.5 - w * 0.5, 16.0 * s, w, w)
+	var w := 70.0 * s
+	return Rect2(size.x - w - 20.0 * s, 16.0 * s, w, w)
 
+## The mini-map sits under the gear.
 func map_rect() -> Rect2:
 	var s := _ui_scale()
 	var w := 210.0 * s
-	return Rect2(size.x - w - 20.0 * s, 20.0 * s, w, w)
+	var g := gear_icon_rect()
+	return Rect2(size.x - w - 20.0 * s, g.end.y + 14.0 * s, w, w)
 
 # ------------------------------------------------------------------ input
 
@@ -188,9 +185,6 @@ func _input(event: InputEvent) -> void:
 			_touches[t.index] = what
 			match what:
 				"dial": _dial_move(t.position)
-				"horn":
-					_horn_down = 0.25
-					horn_pressed.emit()
 				"siren": siren_pressed.emit()
 				"lights": lights_toggled.emit()
 				"gear": settings_pressed.emit()
@@ -234,15 +228,13 @@ func _hit(p: Vector2) -> String:
 				return w
 	elif p.distance_to(dial_center()) < dial_radius() * 1.25:
 		return "dial"
-	if p.distance_to(horn_center()) < horn_radius() * 1.15:
-		return "horn"
-	if race and p.distance_to(boost_center()) < horn_radius() * 1.15:
+	if race and p.distance_to(boost_center()) < button_radius() * 1.15:
 		return "boost"
-	if jump and p.distance_to(boost_center()) < horn_radius() * 1.15:
+	if jump and p.distance_to(boost_center()) < button_radius() * 1.15:
 		return "jump"
-	if police and p.distance_to(siren_center()) < horn_radius() * 0.9:
+	if police and p.distance_to(siren_center()) < button_radius() * 0.9:
 		return "siren"
-	if police and p.distance_to(lights_center()) < horn_radius() * 0.8:
+	if police and p.distance_to(lights_center()) < button_radius() * 0.8:
 		return "lights"
 	if gear_icon_rect().grow(16).has_point(p):
 		return "gear"
@@ -297,10 +289,7 @@ func keyboard_drive() -> void:
 func _handle_action(event: InputEvent) -> void:
 	if event is InputEventKey and (event as InputEventKey).echo:
 		return
-	if event.is_action_pressed("horn"):
-		_horn_down = 0.25
-		horn_pressed.emit()
-	elif event.is_action_pressed("boost") and race:
+	if event.is_action_pressed("boost") and race:
 		_boost_down = 0.25
 		boost_pressed.emit()
 	elif event.is_action_pressed("jump") and jump:
@@ -318,8 +307,6 @@ func _process(dt: float) -> void:
 	if size != vs:
 		position = Vector2.ZERO
 		size = vs
-	if _horn_down > 0.0:
-		_horn_down -= dt
 	if _jump_down > 0.0:
 		_jump_down -= dt
 	if _boost_down > 0.0:
@@ -350,16 +337,14 @@ func _draw() -> void:
 		_draw_pad(s)
 	else:
 		_draw_dial(s)
-	_draw_horn(s)
 	if police:
 		_draw_police_buttons(s)
 	if race:
 		_draw_race(s)
 	if jump:
 		_draw_jump(s)
-	_draw_speedbar(s)
+	_draw_speedometer(s)
 	_draw_stars(s)
-	_draw_fuel(s)
 	_draw_gear_icon(s)
 	_draw_map(s)
 	_draw_maths(s)
@@ -434,26 +419,10 @@ func _draw_knob(c: Vector2, r: float, s: float) -> void:
 	draw_circle(k + Vector2(-12, -14) * s, 16.0 * s, Color(1, 1, 1, 0.45))
 	draw_arc(k, 46.0 * s, 0, TAU, 40, Color(1, 1, 1, 0.9), 5.0 * s, true)
 
-func _draw_horn(s: float) -> void:
-	var c := horn_center()
-	var r := horn_radius() * (0.92 if _horn_down > 0.0 else 1.0)
-	draw_circle(c + Vector2(4, 7) * s, r, Color(0, 0, 0, 0.25))
-	draw_circle(c, r, Color(1, 0.82, 0.15))
-	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.95), 6.0 * s, true)
-	# a little trumpet horn
-	var col := Color(0.35, 0.2, 0.05)
-	var bell := PackedVector2Array([c + Vector2(-34, -10) * s, c + Vector2(8, -10) * s, c + Vector2(34, -30) * s,
-		c + Vector2(34, 30) * s, c + Vector2(8, 10) * s, c + Vector2(-34, 10) * s])
-	draw_colored_polygon(bell, col)
-	draw_circle(c + Vector2(-36, 0) * s, 12 * s, col)
-	for i in 3:
-		var rr := (46.0 + i * 12.0) * s
-		draw_arc(c + Vector2(8, 0) * s, rr, -0.5, 0.5, 12, Color(0.35, 0.2, 0.05, 0.7 - i * 0.2), 4 * s, true)
-
 ## The horse's jump button: a round green button with an arrow that hops up.
 func _draw_jump(s: float) -> void:
 	var c := boost_center()
-	var r := horn_radius() * (0.92 if _jump_down > 0.0 else 1.0)
+	var r := button_radius() * (0.92 if _jump_down > 0.0 else 1.0)
 	draw_circle(c + Vector2(4, 7) * s, r, Color(0, 0, 0, 0.25))
 	draw_circle(c, r, Color(0.45, 0.62, 0.42, 0.92) if _jump_down <= 0.0 else Color(0.6, 0.8, 0.5, 1.0))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 0.8, 0.9), 6.0 * s, true)
@@ -464,12 +433,40 @@ func _draw_jump(s: float) -> void:
 	draw_line(c + Vector2(-26, 36) * s, c + Vector2(26, 36) * s, col, 6.0 * s, true)
 	_text(c + Vector2(-r, r + 34 * s), "JUMP", int(26 * s), col, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
 
+## Text with a soft dark glow round it, so it reads on any background (no panel).
+func _glow_text(pos: Vector2, txt: String, sz: int, col: Color, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var s := _ui_scale()
+	draw_string_outline(_font, pos, txt, align, width, sz, int(22 * s), Color(0, 0, 0, 0.16))
+	draw_string_outline(_font, pos, txt, align, width, sz, int(14 * s), Color(0, 0, 0, 0.30))
+	draw_string_outline(_font, pos, txt, align, width, sz, int(7 * s), Color(0.05, 0.05, 0.12, 0.85))
+	draw_string(_font, pos, txt, align, width, sz, col)
+
+## A cartoon rocket: white body, red nose and fins, blue window, flickering flame.
+## `tilt` turns it clockwise from pointing straight up (radians).
+func _draw_rocket(c: Vector2, k: float, tilt: float, flame_on: bool, pulse: float, col: Color) -> void:
+	draw_set_transform(c, tilt, Vector2(k, k))
+	var red := Color(0.89, 0.23, 0.23, col.a)
+	if flame_on:
+		var fl := 26.0 + 9.0 * pulse
+		draw_colored_polygon(PackedVector2Array([Vector2(-9, 28), Vector2(0, 28 + fl), Vector2(9, 28)]), Color(1, 0.4, 0.1, 0.95))
+		draw_colored_polygon(PackedVector2Array([Vector2(-5, 28), Vector2(0, 28 + fl * 0.65), Vector2(5, 28)]), Color(1, 0.9, 0.3))
+	draw_colored_polygon(PackedVector2Array([Vector2(-12, 6), Vector2(-27, 30), Vector2(-27, 40), Vector2(-11, 30)]), red)
+	draw_colored_polygon(PackedVector2Array([Vector2(12, 6), Vector2(27, 30), Vector2(27, 40), Vector2(11, 30)]), red)
+	var body := PackedVector2Array([Vector2(0, -48), Vector2(8, -37), Vector2(12, -20), Vector2(13, 0), Vector2(12, 22),
+		Vector2(10, 30), Vector2(-10, 30), Vector2(-12, 22), Vector2(-13, 0), Vector2(-12, -20), Vector2(-8, -37)])
+	draw_colored_polygon(body, col)
+	draw_colored_polygon(PackedVector2Array([Vector2(0, -48), Vector2(8, -37), Vector2(11, -26), Vector2(-11, -26), Vector2(-8, -37)]), red)
+	draw_circle(Vector2(0, -6), 8.0, Color(0.6, 0.65, 0.75, col.a))
+	draw_circle(Vector2(0, -6), 5.5, Color(0.27, 0.72, 1.0, col.a))
+	draw_circle(Vector2(-1.5, -7.5), 1.8, Color(1, 1, 1, 0.8 * col.a))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 const PLACES := ["1st", "2nd", "3rd", "4th"]
 
 func _draw_race(s: float) -> void:
 	# the boost button: fills up slowly, glows when it's ready
 	var c := boost_center()
-	var r := horn_radius() * (0.92 if _boost_down > 0.0 else 1.0)
+	var r := button_radius() * (0.92 if _boost_down > 0.0 else 1.0)
 	var ready := boost_charge >= 1.0
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 150.0)
 	draw_circle(c + Vector2(4, 7) * s, r, Color(0, 0, 0, 0.25))
@@ -486,30 +483,36 @@ func _draw_race(s: float) -> void:
 		if boost_charge > 0.01:
 			draw_colored_polygon(pts, Color(1.0, 0.55, 0.2, 0.75))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 0.6) if ready else Color(1, 1, 1, 0.8), (8.0 if ready else 5.0) * s, true)
-	# a lightning bolt
-	var col := Color.WHITE if ready else Color(1, 1, 1, 0.6)
-	var bolt := PackedVector2Array([c + Vector2(8, -40) * s, c + Vector2(-20, 6) * s, c + Vector2(-2, 6) * s,
-		c + Vector2(-10, 40) * s, c + Vector2(22, -8) * s, c + Vector2(4, -8) * s])
-	draw_colored_polygon(bolt, col)
-	_text(c + Vector2(-r, r + 34 * s), "BOOST", int(26 * s), col, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
-	# lap and place, top middle under the gear
-	var box := Rect2(size.x * 0.5 - 220 * s, 112 * s, 440 * s, 70 * s)
-	draw_rect(box, BG, true)
-	_text(Vector2(box.position.x + 20 * s, box.position.y + 52 * s), "Lap %d/%d" % [race_lap, race_laps], int(40 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, int(6 * s))
+	# a little rocket, tipped to the upper right; its flame flickers when ready
+	var col := Color.WHITE if ready else Color(1, 1, 1, 0.65)
+	_draw_rocket(c + Vector2(2, -2) * s, s * 1.15, 0.7, ready, pulse, col)
+	_text(c + Vector2(-r, r + 34 * s), "BOOST", int(26 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
+	# lap and place: a glowing strip at the bottom middle, no panel
+	var lap_txt := "LAP %d/%d" % [race_lap, race_laps]
+	var dot_txt := "   ·   "
+	var place_txt: String = PLACES[clampi(race_place - 1, 0, 3)]
+	var fs := int(46 * s)
+	var w1 := _font.get_string_size(lap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w2 := _font.get_string_size(dot_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w3 := _font.get_string_size(place_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var x0 := size.x * 0.5 - (w1 + w2 + w3) * 0.5
+	var y0 := size.y - 40.0 * s
 	var pc: Color = [Color(1, 0.84, 0.1), Color(0.85, 0.88, 0.95), Color(1, 0.6, 0.3), Color(0.7, 0.85, 1)][clampi(race_place - 1, 0, 3)]
-	_text(Vector2(box.position.x, box.position.y + 56 * s), PLACES[clampi(race_place - 1, 0, 3)], int(54 * s), pc, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 24 * s, int(8 * s))
+	_glow_text(Vector2(x0, y0), lap_txt, fs, Color.WHITE)
+	_glow_text(Vector2(x0 + w1, y0), dot_txt, fs, Color(1, 1, 1, 0.8))
+	_glow_text(Vector2(x0 + w1 + w2, y0), place_txt, fs, pc)
 	if race_count != "":
 		var big := 220 if race_count != "GO!" else 200
 		_text(Vector2(0, size.y * 0.45), race_count, int(big * s), Color(1, 0.85, 0.1) if race_count != "GO!" else Color(0.4, 1, 0.4), HORIZONTAL_ALIGNMENT_CENTER, size.x, int(20 * s))
 
 func _draw_police_buttons(s: float) -> void:
 	var c := siren_center()
-	var r := horn_radius() * 0.8
+	var r := button_radius() * 0.8
 	draw_circle(c, r, Color(0.15, 0.25, 0.85))
 	draw_arc(c, r, 0, TAU, 40, Color.WHITE, 5 * s, true)
 	_text(c + Vector2(-r, 12 * s), "WEE-OO", int(26 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
 	var l := lights_center()
-	var lr := horn_radius() * 0.7
+	var lr := button_radius() * 0.7
 	var t := Time.get_ticks_msec() / 250.0
 	var on_red := lights_on and int(t) % 2 == 0
 	draw_circle(l, lr, Color(0.2, 0.2, 0.25))
@@ -521,58 +524,62 @@ func _draw_police_buttons(s: float) -> void:
 	draw_rect(cr, BG, true)
 	_text(Vector2(cr.position.x, cr.position.y + 44 * s), "Caught: %d" % caught, int(36 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, int(6 * s))
 
-func _draw_speedbar(s: float) -> void:
-	var r := speedbar_rect()
-	draw_rect(r.grow(5 * s), Color(1, 1, 1, 0.7), true)
-	draw_rect(r, Color(0.15, 0.15, 0.2, 0.75), true)
-	var h := r.size.y * clampf(speed01, 0.0, 1.0)
-	var n := 12
+## The speedometer: the speed in km/h, then ten blocks that grow taller and light up.
+func _draw_speedometer(s: float) -> void:
+	var r := speedo_rect()
+	var kmh := int(roundf(clampf(speed01, 0.0, 1.0) * 120.0))
+	var fs := int(64 * s)
+	_glow_text(Vector2(r.position.x, r.position.y + 54 * s), "%d" % kmh, fs, Color.WHITE, 104 * s, HORIZONTAL_ALIGNMENT_RIGHT)
+	var n := 10
+	var x0 := r.position.x + 120 * s
+	var lit := clampf(speed01, 0.0, 1.0) * n
 	for i in n:
-		var y0 := r.end.y - (i + 1) * r.size.y / n
-		var seg := Rect2(r.position.x + 3 * s, y0 + 2 * s, r.size.x - 6 * s, r.size.y / n - 4 * s)
-		var frac := float(i) / n
-		var col := Color(0.3, 0.9, 0.4).lerp(Color(1, 0.85, 0.2), clampf(frac * 1.6, 0, 1)).lerp(Color(1, 0.3, 0.2), clampf(frac * 2.0 - 1.0, 0, 1))
-		if boosting:
-			col = Color(0.3, 0.95, 1.0)
-		if (i + 0.5) * r.size.y / n <= h:
-			draw_rect(seg, col, true)
+		var h := (12.0 + i * 5.0) * s
+		var rc := Rect2(x0 + i * 20.0 * s, r.position.y + 58 * s - h, 16 * s, h)
+		var on := float(i) + 0.5 <= lit
+		if on:
+			var frac := float(i) / (n - 1)
+			var col := Color(0.3, 0.9, 0.4).lerp(Color(1, 0.85, 0.2), clampf(frac * 1.6, 0, 1)).lerp(Color(1, 0.3, 0.2), clampf(frac * 2.0 - 1.0, 0, 1))
+			if boosting:
+				col = Color(0.3, 0.95, 1.0)
+			draw_rect(rc.grow(5 * s), Color(col.r, col.g, col.b, 0.22), true)
+			draw_rect(rc.grow(2.5 * s), Color(0.05, 0.05, 0.12, 0.7), true)
+			draw_rect(rc, col, true)
 		else:
-			draw_rect(seg, Color(1, 1, 1, 0.08), true)
-	# gear badge
-	if jump:
-		return   # a horse has no gears
-	var gc := Vector2(r.get_center().x, r.end.y + 50 * s)
-	var gcol := Color(1, 0.55, 0.2) if gear_label == "R" else (Color(0.3, 0.95, 1.0) if boosting else Color(0.25, 0.25, 0.32))
-	draw_circle(gc, 34 * s, gcol)
-	draw_arc(gc, 34 * s, 0, TAU, 32, Color.WHITE, 4 * s, true)
-	_text(gc + Vector2(-34 * s, 15 * s), gear_label, int(42 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 68 * s, int(5 * s))
+			draw_rect(rc.grow(2.5 * s), Color(0.05, 0.05, 0.12, 0.45), true)
+			draw_rect(rc, Color(1, 1, 1, 0.16), true)
 
+## Stars, trophies and (if on) the fuel gauge in one rounded strip, top middle.
 func _draw_stars(s: float) -> void:
-	var r := Rect2(20 * s, 20 * s, 270 * s, 84 * s)
-	draw_rect(r, BG, true)
+	var has_fuel := fuel >= 0.0
+	var w := (16.0 + 240.0 + 150.0 + (176.0 if has_fuel else 0.0)) * s
+	var r := Rect2(size.x * 0.5 - w * 0.5, 16.0 * s, w, 66.0 * s)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.1, 0.1, 0.18, 0.55)
+	sb.set_corner_radius_all(int(30 * s))
+	draw_style_box(sb, r)
+	var x := r.position.x + 16.0 * s
+	var base := r.position.y + 49.0 * s
 	if maths_text != "":
 		# maths: right-first-time count and which sum of the ten
-		draw_texture_rect(_icons.star, Rect2(r.position + Vector2(10, 10) * s, Vector2(64, 64) * s), false, Color(0.55, 0.9, 0.5))
-		_text(Vector2(r.position.x + 84 * s, r.position.y + 58 * s), "%d" % maths_score, int(52 * s), Color(0.7, 1.0, 0.65), HORIZONTAL_ALIGNMENT_LEFT, -1, int(8 * s))
-		_text(Vector2(r.position.x + 150 * s, r.position.y + 56 * s), "sum %d/10" % maths_number, int(26 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
-		return
-	var pop := 1.0 + star_pop * 0.4
-	var icon := Rect2(r.position + Vector2(10, 10) * s - Vector2(32, 32) * s * (pop - 1.0), Vector2(64, 64) * s * pop)
-	draw_texture_rect(_icons.star, icon, false, Color(1, 0.85, 0.1))
-	_text(Vector2(r.position.x + 84 * s, r.position.y + 58 * s), "%d" % stars, int(52 * s), Color(1, 0.92, 0.3), HORIZONTAL_ALIGNMENT_LEFT, -1, int(8 * s))
-	_text(Vector2(r.position.x + 170 * s, r.position.y + 56 * s), "%d left" % stars_left, int(26 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+		draw_texture_rect(_icons.star, Rect2(Vector2(x, r.position.y + 9 * s), Vector2(48, 48) * s), false, Color(0.55, 0.9, 0.5))
+		_text(Vector2(x + 58 * s, base), "%d" % maths_score, int(44 * s), Color(0.7, 1.0, 0.65), HORIZONTAL_ALIGNMENT_LEFT, -1, int(7 * s))
+		_text(Vector2(x + 120 * s, base - 2 * s), "sum %d/10" % maths_number, int(24 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+	else:
+		var pop := 1.0 + star_pop * 0.4
+		var icon := Rect2(Vector2(x, r.position.y + 9 * s) - Vector2(24, 24) * s * (pop - 1.0), Vector2(48, 48) * s * pop)
+		draw_texture_rect(_icons.star, icon, false, Color(1, 0.85, 0.1))
+		_text(Vector2(x + 58 * s, base), "%d" % stars, int(44 * s), Color(1, 0.92, 0.3), HORIZONTAL_ALIGNMENT_LEFT, -1, int(7 * s))
+		_text(Vector2(x + 128 * s, base - 2 * s), "%d left" % stars_left, int(24 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+	x += 240.0 * s
 	# trophy with total stars (for unlocking cars)
-	var tr := Rect2(20 * s, 112 * s, 170 * s, 54 * s)
-	draw_rect(tr, BG, true)
-	draw_texture_rect(_icons.trophy, Rect2(tr.position + Vector2(8, 5) * s, Vector2(44, 44) * s), false, Color(1, 0.8, 0.3))
-	_text(Vector2(tr.position.x + 60 * s, tr.position.y + 40 * s), "%d" % total_stars, int(34 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+	draw_texture_rect(_icons.trophy, Rect2(Vector2(x, r.position.y + 11 * s), Vector2(44, 44) * s), false, Color(1, 0.8, 0.3))
+	_text(Vector2(x + 54 * s, base - 4 * s), "%d" % total_stars, int(34 * s), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
+	if has_fuel:
+		_draw_fuel(s, Rect2(r.end.x - 176.0 * s, r.position.y + 6.0 * s, 170 * s, 54 * s))
 
-## The fuel gauge: a little pump and a bar, under the stars. Blinks red when low.
-func _draw_fuel(s: float) -> void:
-	if fuel < 0.0:
-		return
-	var r := Rect2(200 * s, 112 * s, 170 * s, 54 * s)
-	draw_rect(r, BG, true)
+## The fuel gauge: a little pump and a bar, in the strip at the top. Blinks red when low.
+func _draw_fuel(s: float, r: Rect2) -> void:
 	# pump icon
 	var ip := r.position + Vector2(12, 8) * s
 	var low := fuel < 0.2

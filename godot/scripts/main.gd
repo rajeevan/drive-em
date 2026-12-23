@@ -207,7 +207,6 @@ func _ready() -> void:
 	hud.world = world
 	ui_layer.add_child(hud)
 	hud.settings_pressed.connect(_open_settings)
-	hud.horn_pressed.connect(_on_horn)
 	hud.siren_pressed.connect(func(): sfx.play("siren_short", 0.9))
 	hud.race = race != null
 	hud.jump = _horse_map()
@@ -591,7 +590,6 @@ func _process(delta: float) -> void:
 	visual.update_visual(car, dt)
 
 	hud.speed01 = absf(car.speed) / (CarPhysics.MAX_SPEED * car.speed_scale * CarPhysics.BOOST)
-	hud.gear_label = "R" if car.reversing() else str(gearbox.gear + 1)
 	hud.boosting = car.boost_time > 0.0
 	hud.stars_left = extras.stars_left()
 	hud.total_stars = settings.total_stars
@@ -903,7 +901,6 @@ func _race_step(dt: float, delta: float) -> void:
 		if _count_t <= 0.0:
 			hud.race_count = ""
 	hud.speed01 = me.v / RaceGame.BOOST_TOP
-	hud.gear_label = str(gearbox.gear + 1)
 	hud.boosting = me.boost > 0.0
 	hud.stars_left = race.stars.filter(func(st): return not st.gone).size()
 	hud.total_stars = settings.total_stars
@@ -1135,10 +1132,6 @@ func _update_guide(dt: float) -> void:
 
 # ------------------------------------------------------------------ events
 
-## Special vehicles play their own real-world horn or siren.
-const SPECIAL_HORNS := {"fire": "siren_fire", "ambulance": "siren_amb", "icecream": "icecream_chime",
-	"tractor": "tractor_horn", "garbage": "air_horn", "monster": "air_horn", "pickup": "horn_beep", "batmobile": "spooky_horn"}
-
 func _horse_map() -> bool:
 	return world.map_id == "wetland"
 
@@ -1151,24 +1144,6 @@ func _on_jump() -> void:
 
 func _on_hoof(strength: float) -> void:
 	sfx.play("hoof%d" % (1 + randi() % 3), 0.35 + 0.55 * strength, randf_range(0.92, 1.08))
-
-func _on_horn() -> void:
-	var kind := "horn_beep"
-	var own: String = SPECIAL_HORNS.get(settings.car_id, "") if world.map_id != "sea" and world.map_id != "race" and world.map_id != "wetland" else ""
-	if _horse_map():
-		kind = "horse"
-		sfx.play("horse", 0.9, randf_range(0.95, 1.08))
-	elif _police_on():
-		sfx.play("horn_beep")
-	elif own != "":
-		# fire truck, ambulance, ice cream van, tractor and trucks sound like the real thing
-		kind = own
-		sfx.play(own, 0.8)
-	else:
-		kind = sfx.horn()
-	if net != null:
-		net.send_honk(kind)
-	extras.honk(car.x, car.z)
 
 func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 	match kind:
