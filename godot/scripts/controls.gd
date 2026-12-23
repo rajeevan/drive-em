@@ -8,7 +8,6 @@ extends RefCounted
 const HELP_KEYBOARD := [
 	["Drive, steer", "Arrow keys or W A S D"],
 	["Brake or reverse", "Down arrow, S or Space"],
-	["Horn", "H"],
 	["Boost (race track)", "B or Shift"],
 	["Siren and lights (police car)", "E and L"],
 	["Pause menu", "Esc or P"],
@@ -16,7 +15,6 @@ const HELP_KEYBOARD := [
 const HELP_GAMEPAD := [
 	["Steer", "Left stick or D-pad"],
 	["Go / brake or reverse", "Right trigger or A / left trigger or B"],
-	["Horn", "X"],
 	["Boost (race track)", "Y"],
 	["Siren and lights (police car)", "Right bumper and left bumper"],
 	["Pause menu", "Start"],
@@ -25,7 +23,7 @@ const HELP_GAMEPAD := [
 const STICK_DEADZONE := 0.2
 
 static func setup() -> void:
-	if InputMap.has_action("horn"):
+	if InputMap.has_action("steer_left"):
 		return
 	_action("steer_left", [_key(KEY_LEFT), _key(KEY_A), _btn(JOY_BUTTON_DPAD_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0)])
 	_action("steer_right", [_key(KEY_RIGHT), _key(KEY_D), _btn(JOY_BUTTON_DPAD_RIGHT), _axis(JOY_AXIS_LEFT_X, 1.0)])
@@ -33,7 +31,6 @@ static func setup() -> void:
 		_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0), _axis(JOY_AXIS_LEFT_Y, -1.0)])
 	_action("drive_back", [_key(KEY_DOWN), _key(KEY_S), _key(KEY_SPACE), _btn(JOY_BUTTON_B), _btn(JOY_BUTTON_DPAD_DOWN),
 		_axis(JOY_AXIS_TRIGGER_LEFT, 1.0), _axis(JOY_AXIS_LEFT_Y, 1.0)])
-	_action("horn", [_key(KEY_H), _btn(JOY_BUTTON_X)])
 	_action("boost", [_key(KEY_B), _key(KEY_SHIFT), _btn(JOY_BUTTON_Y)])
 	_action("jump", [_key(KEY_J), _btn(JOY_BUTTON_Y)])
 	_action("siren", [_key(KEY_E), _btn(JOY_BUTTON_RIGHT_SHOULDER)])

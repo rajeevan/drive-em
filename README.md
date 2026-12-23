@@ -1,7 +1,7 @@
 # Little Drivers
 
 An open-world driving game for young kids, made for Android tablets. Drive around a toy town,
-collect stars, honk funny horns, race animal go-karts and ride a jet ski. There is nothing to
+collect stars, race animal go-karts and ride a jet ski. There is nothing to
 fail: bumping into things just bounces you back with a "boing".
 
 | | |
@@ -38,12 +38,13 @@ version first fixes that, but it also erases the stars and settings.
 ### Controls
 
 - **Driving dial:** the car drives where your finger points, and faster further from the centre.
-- **Gamepad buttons (optional):** in Settings > View, choose "Gamepad buttons": steer left and right on the left, go and reverse on the right, plus the horn and boost buttons.
+- **Gamepad buttons (optional):** in Settings > View, choose "Gamepad buttons": steer left and right on the left, go and reverse on the right, plus the boost button.
 - **Keyboard and gamepad (Linux and other computers):** see [Play on Linux](#play-on-linux) for the keys and buttons. They are also listed in Settings > View.
 - **Zoom:** Settings > View > "Adjust zoom" hides the menu so you see only the game, with a tall zoom bar on the right and a big OK button that returns to Settings.
   To go the other way it brakes first, then turns or reverses.
-- **Yellow button:** the horn. The fire truck, ambulance, ice cream van and tractor have their own.
-- **Orange boost button:** on the Race Track. It refills slowly, and faster with stars.
+- **Speedometer (top left):** the speed in km/h with ten blocks that grow taller and light up as you go faster. They turn cyan while boosting.
+- **Top middle:** stars, trophies and (if fuel is on) the fuel gauge in one line. The settings gear is always in the top right corner, with the mini-map under it.
+- **Rocket boost button:** on the Race Track, bottom right. The lap and your place show as a glowing strip at the bottom. It refills slowly, and faster with stars.
 - **Green jump button:** on the Wetland map, the horse jumps over hurdles, hay bales, crates and fences.
 - **Arrow near the car:** shows the way, for example to a delivery, the car you are chasing or, when
   the tank is low, a fuel station. In the City Rider view it also points to the nearest star.
@@ -115,7 +116,6 @@ There is no .deb or .rpm. Say so if you want one.
 |---|---|---|
 | Drive, steer | Arrow keys or W A S D | Left stick or D-pad to steer, right trigger or A to go |
 | Brake or reverse | Down arrow, S or Space | Left trigger or B |
-| Horn | H | X |
 | Boost (Race Track) | B or Shift | Y |
 | Jump (Wetland horse) | J | Y |
 | Siren and lights (police car) | E and L | Right and left bumper |

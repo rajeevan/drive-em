@@ -28,15 +28,15 @@ func _process(_d):
 	f += 1
 	var hud = main.hud
 	if f == 3:
+		main.settings.touch_controls = true
 		main.settings.gamepad = true
 		_check(hud.pad_center("left").x < hud.pad_center("right").x and hud.pad_center("right").x < size_mid(), "steer buttons on the left")
 		_check(hud.pad_center("gas").x > size_mid() and hud.pad_center("rev").x > size_mid() and hud.pad_center("gas").y < hud.pad_center("rev").y, "gas above reverse on the right")
 		for w in ["left", "right", "gas", "rev"]:
 			_check(hud._hit(hud.pad_center(w)) == w, "hit " + w)
-		_check(hud._hit(hud.horn_center()) == "horn", "horn reachable")
-		var sb: Rect2 = hud.speedbar_rect()
+		var sb: Rect2 = hud.speedo_rect()
 		for w in ["left", "right"]:
-			_check(not sb.intersects(Rect2(hud.pad_center(w) - Vector2.ONE * hud.pad_radius(), Vector2.ONE * hud.pad_radius() * 2)), "speed bar clear of " + w)
+			_check(not sb.intersects(Rect2(hud.pad_center(w) - Vector2.ONE * hud.pad_radius(), Vector2.ONE * hud.pad_radius() * 2)), "speedometer clear of " + w)
 		p0 = Vector2(main.car.x, main.car.z); h0 = main.car.heading
 		_touch(1, hud.pad_center("gas"), true)
 		_touch(2, hud.pad_center("right"), true)

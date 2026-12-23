@@ -1,9 +1,8 @@
 extends SceneTree
-## Keyboard and gamepad: keys and sticks drive and steer, buttons fire horn/boost/siren/lights, Esc and Start pause.
+## Keyboard and gamepad: keys and sticks drive and steer, buttons fire boost/siren/lights, Esc and Start pause.
 var main
 var f := 0
 var fails := 0
-var horns := 0
 var sirens := 0
 var lights := 0
 var boosts := 0
@@ -43,7 +42,6 @@ func _process(_d) -> bool:
 	f += 1
 	var hud = main.hud
 	if f == 3:
-		hud.horn_pressed.connect(func(): horns += 1)
 		hud.siren_pressed.connect(func(): sirens += 1)
 		hud.lights_toggled.connect(func(): lights += 1)
 		hud.boost_pressed.connect(func(): boosts += 1)
@@ -69,10 +67,7 @@ func _process(_d) -> bool:
 	if f == 86:
 		_check(hud.throttle < -0.9, "left trigger brakes/reverses")
 		_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
-		_key(KEY_H, true); _key(KEY_H, false)
-		_btn(JOY_BUTTON_X, true); _btn(JOY_BUTTON_X, false)
 	if f == 88:
-		_check(horns == 2, "H and gamepad X blow the horn (%d)" % horns)
 		_key(KEY_E, true); _key(KEY_E, false)
 		_key(KEY_L, true); _key(KEY_L, false)
 		_key(KEY_B, true); _key(KEY_B, false)
