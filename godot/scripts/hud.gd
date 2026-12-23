@@ -81,6 +81,7 @@ var _icons := {}
 var _font: Font
 
 func _ready() -> void:
+	Controls.setup()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
@@ -170,6 +171,9 @@ func map_rect() -> Rect2:
 
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	if event is InputEventKey or event is InputEventJoypadButton:
+		_handle_action(event)
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -270,31 +274,30 @@ func _dial_move(p: Vector2) -> void:
 	steer = signf(off) * clampf((absf(off) - band) / (full - band), 0.0, 1.0)
 	throttle = power if forward else -power
 
-## Keyboard / gamepad (for testing on a computer)
+## Keyboard / gamepad (see Controls for the mapping). A finger on the dial wins.
 func keyboard_drive() -> void:
 	if _pad() and (_touches.values().any(func(v): return PAD_KEYS.has(v))):
 		steer = (1.0 if _pad_held("right") else 0.0) - (1.0 if _pad_held("left") else 0.0)
 		throttle = (1.0 if _pad_held("gas") else 0.0) - (1.0 if _pad_held("rev") else 0.0)
 		return
 	if not _touches.values().has("dial"):
-		var ks := 0.0
-		var kt := 0.0
-		if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A): ks -= 1.0
-		if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D): ks += 1.0
-		if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W): kt += 1.0
-		if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S): kt -= 1.0
-		if ks != 0.0 or kt != 0.0 or Input.get_connected_joypads().size() == 0:
-			steer = ks
-			throttle = kt
-		if Input.get_connected_joypads().size() > 0 and ks == 0.0 and kt == 0.0:
-			var jx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-			var jy := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
-			if Vector2(jx, jy).length() > 0.2:
-				steer = jx
-				throttle = -jy if absf(jy) > 0.2 else 0.5
-			else:
-				steer = 0.0
-				throttle = 0.0
+		steer = Input.get_axis("steer_left", "steer_right")
+		throttle = Input.get_axis("drive_back", "drive_forward")
+
+## Horn, boost, siren and lights from the keyboard or gamepad.
+func _handle_action(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).echo:
+		return
+	if event.is_action_pressed("horn"):
+		_horn_down = 0.25
+		horn_pressed.emit()
+	elif event.is_action_pressed("boost") and race:
+		_boost_down = 0.25
+		boost_pressed.emit()
+	elif event.is_action_pressed("siren") and police:
+		siren_pressed.emit()
+	elif event.is_action_pressed("lights") and police:
+		lights_toggled.emit()
 
 # ------------------------------------------------------------------ drawing
 

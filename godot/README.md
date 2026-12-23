@@ -16,6 +16,7 @@ Run these from the top folder of the repository, after importing the project onc
 | `MAP=safari godot --headless --fixed-fps 60 --path godot --script tests/run_map_test.gd` | An autopilot drives a lap (`safari` or `jungle`) |
 | `godot --headless --fixed-fps 60 --path godot --script tests/point_drive_test.gd` | The car goes where the finger points |
 | `godot --headless --fixed-fps 60 --path godot --script tests/unstick_test.gd` | The car backs out when it is stuck |
+| `godot --headless --fixed-fps 60 --path godot --script tests/keyboard_test.gd` | Keys and gamepad drive, steer, horn, boost, siren, lights, pause |
 | `godot --headless --fixed-fps 60 --path godot --script tests/gamepad_test.gd` | Gamepad buttons drive and steer; zoom screen hides the menu |
 | `godot --headless --path godot --script tests/engine_test.gd` | Every engine sound loads and blends |
 | `godot --headless --path godot --script tests/parental_test.gd` | PIN, play time limit and the 12-hour reset |

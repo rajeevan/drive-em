@@ -1,4 +1,5 @@
-# Publishing a release builds the Android APK and attaches it to that release.
+# Publishing a release builds the Android APK and the Linux desktop game (zip + AppImage)
+# and attaches them to that release.
 # See docs/releasing.md.
 name: Release APK
 
@@ -12,6 +13,7 @@ on:
     paths:
       - .github/workflows/release-apk.yml
       - .github/scripts/build-apk.sh
+      - .github/scripts/build-linux.sh
 
 permissions:
   contents: write # to attach the APK to the release
@@ -81,4 +83,73 @@ jobs:
         with:
           name: little-drivers-apk
           path: build/*.apk
+          retention-days: 14
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore Godot
+        id: godot
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-linux
+
+      - name: Download Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
+          editor="Godot_v${GODOT_VERSION}_linux.x86_64"
+          templates="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          curl -fsSL --retry 3 --remote-name-all \
+            "$base/SHA512-SUMS.txt" "$base/$editor.zip" "$base/$templates"
+          sha512sum --check --ignore-missing SHA512-SUMS.txt
+          mkdir -p ~/godot-bin
+          unzip -q "$editor.zip"
+          mv "$editor" ~/godot-bin/godot
+          target=~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+          mkdir -p "$target"
+          unzip -q -j "$templates" templates/version.txt templates/linux_release.x86_64 \
+            templates/linux_debug.x86_64 -d "$target"
+          rm "$templates"
+
+      - name: Download appimagetool
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "$HOME/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Test the keyboard and gamepad controls
+        run: |
+          godot --headless --path godot --import
+          godot --headless --fixed-fps 60 --path godot --script tests/keyboard_test.gd
+
+      - name: Build the Linux game
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: .github/scripts/build-linux.sh build-linux
+
+      - name: Attach the Linux game to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" build-linux/*.zip build-linux/*.AppImage --clobber
+
+      - name: Keep the Linux game with this run
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: little-drivers-linux
+          path: |
+            build-linux/*.zip
+            build-linux/*.AppImage
           retention-days: 14
