@@ -187,6 +187,8 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	set_paint(colour_index if can_paint else -1)
 	var bb := _model_aabb()
 	_bb = bb
+	if car.get("extra", "") == "bat" and not police:
+		_dress_bat(bb)
 	headlights.clear(); head_lamps.clear(); neon = null; parcel = null
 	if not is_boat and not is_horse:
 		_add_headlights(bb)
@@ -591,6 +593,72 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 		siren_light.light_energy = 3.0 if on else 0.0
 		siren_light.light_color = Color(1, 0.1, 0.1) if phase else Color(0.1, 0.3, 1)
 
+
+# ------------------------------------------------------------------ bat-mobile
+
+## The Bat-mobile: a glossy near-black purple body, two big scalloped bat-wing fins at the
+## back, little pointy ears on the bonnet and a purple glow underneath. (Our own design.)
+func _dress_bat(bb: AABB) -> void:
+	var body := StandardMaterial3D.new()
+	body.albedo_color = Color(0.2, 0.11, 0.32)
+	body.roughness = 0.35
+	body.metallic = 0.5
+	body.emission_enabled = true
+	body.emission = Color(0.3, 0.1, 0.5)
+	body.emission_energy_multiplier = 0.5
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if String(mi.name).to_lower().contains("body"):
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, body)
+	var wing_mat := StandardMaterial3D.new()
+	wing_mat.albedo_color = Color(0.3, 0.14, 0.45)
+	wing_mat.roughness = 0.55
+	wing_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wing_mat.emission_enabled = true
+	wing_mat.emission = Color(0.5, 0.18, 0.8)
+	wing_mat.emission_energy_multiplier = 0.9
+	# the wing outline: z along the car (towards the back is negative), v upwards
+	var prof := PackedVector2Array([Vector2(0.0, 0.0), Vector2(-0.2, 0.75), Vector2(-0.85, 1.55), Vector2(-1.1, 1.0),
+		Vector2(-1.45, 1.3), Vector2(-1.75, 0.75), Vector2(-2.1, 0.95), Vector2(-2.35, 0.0)])
+	prof = PackedVector2Array(Array(prof).map(func(v): return v * 1.35))
+	var tris := Geometry2D.triangulate_polygon(prof)
+	var zr := bb.position.z + bb.size.z * 0.46
+	var y0 := bb.position.y + bb.size.y * 0.55
+	var x0 := bb.size.x * 0.34
+	var tilt := 0.42   # leaning outwards
+	for side in [-1.0, 1.0]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in tris:
+			var p := prof[i]
+			st.add_vertex(Vector3(side * (x0 + p.y * sin(tilt)), y0 + p.y * cos(tilt), zr + p.x))
+		st.generate_normals()
+		var wi := MeshInstance3D.new()
+		wi.mesh = st.commit()
+		wi.material_override = wing_mat
+		wi.name = "bat_wing"
+		pivot.add_child(wi)
+	# two pointy ears above the headlights
+	for side in [-1.0, 1.0]:
+		var ear := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.13
+		cm.height = 0.6
+		cm.radial_segments = 4
+		ear.mesh = cm
+		ear.material_override = body
+		ear.position = Vector3(side * bb.size.x * 0.3, bb.position.y + bb.size.y * 0.66, bb.end.z - 0.95)
+		ear.rotation = Vector3(-0.35, 0.0, -side * 0.22)
+		pivot.add_child(ear)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.7, 0.35, 1.0)
+	glow.light_energy = 1.3
+	glow.omni_range = 7.0
+	glow.shadow_enabled = false
+	glow.position = Vector3(0, 0.45, 0)
+	pivot.add_child(glow)
 
 # ------------------------------------------------------------------ boats
 

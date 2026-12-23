@@ -8,6 +8,7 @@ const CARDS := [
 	["town", "Toy Town", "Drive anywhere!", Color("5cc46b")],
 	["seaside", "Seaside", "Beaches, boats and the sea", Color("3f9fd6")],
 	["dunes", "Sand Dunes", "Cactus and big sand hills", Color("d49a4a")],
+	["ghost", "Ghost Town", "Bat-mobile and ghosts!", Color("6b3fa0")],
 	["safari", "Safari Run", "Race through the savanna", Color("e0b24a")],
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
 	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],
@@ -100,7 +101,7 @@ func _build(mode := "") -> void:
 		var per_row := ceili(cards.size() / 2.0)
 		var row: HBoxContainer = rows[0 if ci < per_row else 1]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(290 if per_row <= 3 else 268, 285)
+		b.custom_minimum_size = Vector2(290 if per_row <= 3 else (268 if per_row <= 4 else 226), 285)
 		if mode == "driver":
 			b.custom_minimum_size = Vector2(176, 210)
 		elif mode == "track":
@@ -137,14 +138,14 @@ func _build(mode := "") -> void:
 			pic.texture = load(path)
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.custom_minimum_size = Vector2(258 if cards.size() <= 6 else 236, 165)
+		pic.custom_minimum_size = Vector2(258 if cards.size() <= 6 else (236 if cards.size() <= 8 else 198), 165)
 		if mode == "driver":
 			pic.custom_minimum_size = Vector2(144, 130)
 		elif mode == "track":
 			pic.custom_minimum_size = Vector2(308, 175)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(pic)
-		for t in [[c[1], 30 if mode == "driver" else 34], [c[2], 19]]:
+		for t in [[c[1], 30 if mode == "driver" else (34 if cards.size() <= 8 else 30)], [c[2], 19 if cards.size() <= 8 else 15]]:
 			if t[0] == "":
 				continue
 			var l := Label.new()

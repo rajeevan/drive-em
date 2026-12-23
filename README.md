@@ -57,6 +57,7 @@ version first fixes that, but it also erases the stars and settings.
 | Toy Town | Drive anywhere: the town, Candy Land (with a rollercoaster), Safari Park, Happy Farm and Sunny Beach (with a water park) |
 | Seaside | Drive anywhere along beaches and the sea |
 | Sand Dunes | Drive anywhere over big sand hills |
+| Ghost Town | Ride the Bat-mobile through a dark, spooky town and knock down friendly floating ghosts instead of collecting stars |
 | Safari Run | Race a rival round a dirt track through the savanna |
 | Jungle Run | Race a rival round a twisty trail with puddles and leaf piles |
 | Open Sea | Ride a jet ski or speed boat over ramps and through trails of gates |
@@ -68,7 +69,7 @@ Dunes, the Open Sea or the Wetland.
 
 ### Stars, cars and games
 
-- **Cars:** 14 to choose from. Three are ready at the start and the rest unlock as you collect stars.
+- **Cars:** 15 to choose from (the Bat-mobile comes with the Ghost Town). Three are ready at the start (the Bat-mobile is free too) and the rest unlock as you collect stars.
 - **Garage:** spend stars on extras such as flames, a spoiler or gold wheels. Spending never locks
   a car again.
 - **Police chase:** drive the police car, with lights and siren, and catch the cheeky red car.

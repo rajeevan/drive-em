@@ -19,6 +19,7 @@ const CARS := [
 	{"id": "race", "label": "Muscle car", "model": "res://assets/cars/toy/muscle_blue", "len": 4.6, "stars": 75, "paint": false, "engine": "hotrod"},
 	{"id": "rallyvan", "label": "Rally van", "model": "res://assets/cars/rally/rally_van_cafune", "len": 5.3, "stars": 100, "paint": false, "engine": "boxer4"},
 	{"id": "future", "paint_cell": [15, 1], "label": "Space racer", "model": "car/race-future", "stars": 110, "paint": true, "engine": "electric"},
+	{"id": "batmobile", "label": "Bat-mobile", "model": "res://assets/cars/toy/muscle_blue", "len": 4.8, "stars": 0, "paint": false, "engine": "v8", "extra": "bat"},
 	{"id": "garbage", "label": "Bin lorry", "model": "car/garbage-truck", "stars": 130, "paint": false, "engine": "diesel"},
 ]
 ## What you ride on the Open Sea.

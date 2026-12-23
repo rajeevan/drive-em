@@ -45,6 +45,7 @@ All in `scripts/`:
 | `sea_world.gd`, `sea_fun.gd` | Open Sea and its gate trails |
 | `wetland_world.gd`, `wetland_fun.gd` | Wetland: boardwalks, ponds, cottages, reeds, hurdles; frogs, fireflies and splashes |
 | `horse_model.gd` | The horse and rider (built from simple shapes, three coats). `CarVisual._animate_horse` gallops the legs |
+| `ghost_props.gd` | Pumpkins and gravestones of the Ghost Town (the rest is in `world.gd`, `sky_weather.gd`, `extras.gd`) |
 | `race_track.gd`, `race_game.gd`, `race_results.gd` | Race tracks, racing and the results card |
 | `kart_model.gd`, `animal_driver.gd` | Go-karts and their animal drivers |
 | `theme_park.gd`, `water_park.gd` | Rollercoaster and water slide rides |
