@@ -254,7 +254,9 @@ func _process(_d):
 				dir = w.warp_dir(q2, dd2)
 			p[1] = at
 			p[2] = atan2(dir.x, dir.y)
-		main.settings.rider_view = OS.get_environment("RIDER") == "1"
+		main.settings.chase_view = OS.get_environment("RIDER") == "1"
+		main.settings.turn_view = OS.get_environment("TURN") == "1"
+		main.settings.guide_arrow = OS.get_environment("GUIDE") == "1"
 		if OS.get_environment("BOAT") != "" and main.settings.boat_id != OS.get_environment("BOAT"):
 			main.settings.boat_id = OS.get_environment("BOAT")
 			main._build_car()

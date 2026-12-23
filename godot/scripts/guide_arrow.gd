@@ -3,9 +3,7 @@ extends Node3D
 ## A big friendly arrow floating just ahead of the car, pointing the way to go
 ## (to the cheeky car, the rival or the nearest star).
 
-const DIST := 6.0     # how far from the car it floats
-const HEIGHT := 2.0   # how high it floats
-const RIDER_HEIGHT := 3.3   # above the car roof in City Rider
+const HEIGHT := 3.3   # above the car roof
 
 var _alpha := 0.0
 var _dir := Vector2(0, 1)
@@ -38,9 +36,9 @@ func _ready() -> void:
 	poly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	visible = false
 
-## rider: City Rider view. The camera is low behind the car, so the arrow floats
-## above the car and turns to face the camera (a flat arrow would be edge-on).
-func update_guide(dt: float, car: Vector2, target, rider := false) -> void:
+## The arrow floats above the car and turns to face the camera, so it reads the
+## same from every view (a flat arrow would be edge-on from a low camera).
+func update_guide(dt: float, car: Vector2, target) -> void:
 	_t += dt
 	var want := 0.0
 	if target != null:
@@ -54,23 +52,21 @@ func update_guide(dt: float, car: Vector2, target, rider := false) -> void:
 	if not visible:
 		return
 	var pulse := 0.05 * sin(_t * 6.0)
-	# facing the low camera the sun would leave it in shade: light it evenly instead
-	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if rider else BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	if rider:
-		var p := car + _dir * 1.5
-		position = Vector3(p.x, RIDER_HEIGHT + sin(_t * 4.0) * 0.15, p.y)
-		var cam := get_viewport().get_camera_3d()
-		var n := Vector3.UP
-		if cam != null:
-			n = (cam.global_position - position).normalized()
-		var d3 := Vector3(_dir.x, 0.0, _dir.y)
-		var tip := d3 - n * d3.dot(n)
-		if tip.length() < 0.05:
-			tip = Vector3.UP - n * n.y
-		tip = tip.normalized()
-		basis = Basis(n.cross(tip), n, tip).scaled(Vector3.ONE * (0.5 + pulse))
-	else:
-		var p := car + _dir * DIST
-		position = Vector3(p.x, HEIGHT + sin(_t * 4.0) * 0.3, p.y)
-		basis = Basis(Vector3.UP, atan2(_dir.x, _dir.y)).scaled(Vector3.ONE * (0.75 + pulse))
+	# lit evenly (the sun would leave it in shade when it faces the camera)
+	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var p := car + _dir * 1.5
+	position = Vector3(p.x, HEIGHT + sin(_t * 4.0) * 0.15, p.y)
+	var cam := get_viewport().get_camera_3d()
+	var n := Vector3.UP
+	var scale := 0.5
+	if cam != null:
+		n = (cam.global_position - position).normalized()
+		# keep the same size on screen: further cameras get a bigger arrow
+		scale = 0.5 * clampf(cam.global_position.distance_to(position) / 12.0, 1.0, 2.5)
+	var d3 := Vector3(_dir.x, 0.0, _dir.y)
+	var tip := d3 - n * d3.dot(n)
+	if tip.length() < 0.05:
+		tip = Vector3.UP - n * n.y
+	tip = tip.normalized()
+	basis = Basis(n.cross(tip), n, tip).scaled(Vector3.ONE * (scale + pulse))
 	_mat.albedo_color.a = _alpha

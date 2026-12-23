@@ -47,7 +47,7 @@ version first fixes that, but it also erases the stars and settings.
 - **Rocket boost button:** on the Race Track, bottom right. The lap and your place show as a glowing strip at the bottom. It refills slowly, and faster with stars.
 - **Green jump button:** on the Wetland map, the horse jumps over hurdles, hay bales, crates and fences.
 - **Arrow near the car:** shows the way, for example to a delivery, the car you are chasing or, when
-  the tank is low, a fuel station. In the City Rider view it also points to the nearest star.
+  the tank is low, a fuel station. With **Helper arrow** on in Settings > Camera, it floats above the car in every view and points to the target (the nearest star when nothing else).
 - **Gear icon:** settings. The game pauses while they are open.
 - **Android back button** (Esc or gamepad Start on a computer): closes what is open, or opens the pause menu, where you can exit.
 
@@ -98,7 +98,7 @@ Two to four tablets on the same Wi-Fi can drive in the same world.
 - **If the game runs slowly:** Graphics on the same tab is on Auto, which lowers the detail by
   itself. Choose **Low** to force it.
 - **If a turning map gives a headache:** settings > **View** > **Map stays still**, the default.
-  **City Rider** is the low view behind the car shown in the pictures above.
+  **Chase Cam** is the low view behind the car shown in the pictures above.
 
 ## Play on Linux
 

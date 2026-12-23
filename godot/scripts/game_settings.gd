@@ -22,8 +22,10 @@ var music_on := true
 var pretty := false
 ## Off: north stays up and the car turns on screen (kinder on the eyes). On: the map turns with the car.
 var turn_view := false
-## City Rider: a low camera close behind the car, looking far ahead (the map turns too).
-var rider_view := false
+## Chase Cam: a low camera close behind the car, looking far ahead (the map turns too).
+var chase_view := false
+## Helper arrow floating above the car, pointing to the target. Off until a grown-up or kid turns it on.
+var guide_arrow := false
 ## Graphics: -1 auto, 0 low, 1 medium, 2 high. Auto starts at medium and steps
 ## down by itself (auto_level) if the game runs slowly on this device.
 var quality := -1
@@ -72,11 +74,12 @@ func load_settings() -> void:
 	music_on = cf.get_value("s", "music_on", music_on)
 	pretty = cf.get_value("s", "pretty", pretty)
 	turn_view = cf.get_value("s", "turn_view", turn_view)
-	rider_view = cf.get_value("s", "rider_view", rider_view)
+	# older saves called Chase Cam "City Rider" (rider_view)
+	chase_view = cf.get_value("s", "chase_view", cf.get_value("s", "rider_view", chase_view))
 	quality = cf.get_value("s", "quality", quality)
 	auto_level = cf.get_value("s", "auto_level", auto_level)
 	map = cf.get_value("s", "map", map)
-	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "map_seed", "boat_id", "horse_id", "race_track", "kart_animal", "gamepad", "touch_controls", "prev_car"]:
+	for k in ["delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on", "fuel_on", "map_seed", "boat_id", "horse_id", "race_track", "kart_animal", "gamepad", "touch_controls", "prev_car", "guide_arrow"]:
 		set(k, cf.get_value("s", k, get(k)))
 	if not map in World.MAPS:
 		map = "town"
@@ -84,7 +87,7 @@ func load_settings() -> void:
 func save() -> void:
 	var cf := ConfigFile.new()
 	for k in ["dial_on_right", "engine_volume", "effects_volume", "music_volume", "zoom", "engine_sound",
-			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "rider_view", "map", "quality", "auto_level",
+			"car_id", "colour", "police_mode", "total_stars", "unlock_all", "music_on", "pretty", "turn_view", "chase_view", "guide_arrow", "map", "quality", "auto_level",
 			"delivery_mode", "weather", "daytime", "stars_spent", "garage_owned", "garage_on",
 			"fuel_on", "map_seed", "boat_id", "horse_id", "race_track", "kart_animal", "gamepad", "touch_controls", "prev_car"]:
 		cf.set_value("s", k, get(k))

@@ -29,7 +29,7 @@ Screenshots go to `/tmp/shots`. They need a display, or `xvfb-run` on a server:
     MAP=race TRACK=park SHOTS=race_loop xvfb-run -a -s "-screen 0 1280x800x24" \
       godot --rendering-driver opengl3 --path godot --fixed-fps 30 --script tests/shots.gd
 
-`MAP` picks the map, `SHOTS` the scenes (listed in `tests/shots.gd`), `RIDER=1` the City Rider view
+`MAP` picks the map, `SHOTS` the scenes (listed in `tests/shots.gd`), `RIDER=1` the Chase Cam view, `TURN=1` the turning map, `GUIDE=1` the helper arrow
 and `QUALITY` the graphics level (0 to 2).
 
 ## Code map

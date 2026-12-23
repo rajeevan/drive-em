@@ -65,7 +65,7 @@ var _jump_down := 0.0
 var racer_spots: Array = []  # [Vector2, Color]
 var friend_spots: Array = []  # friends playing together (Vector2)
 var _boost_down := 0.0
-## City Rider in the rain: wipers sweep raindrops off the screen.
+## Chase Cam in the rain: wipers sweep raindrops off the screen.
 var wipers := false
 var delivery_on := false
 var deliveries := 0
