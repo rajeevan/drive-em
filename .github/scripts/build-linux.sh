@@ -56,7 +56,7 @@ appdir="$work/AppDir"
 mkdir -p "$appdir/usr/bin"
 cp "$work/game/little-drivers.x86_64" "$work/game/little-drivers.pck" "$appdir/usr/bin/"
 cp "$repo/godot/icon_192.png" "$appdir/little-drivers.png"
-cat > "$appdir/little-drivers.desktop" <<DESKTOP
+cat > "$appdir/com.littledrivers.game.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Little Drivers
@@ -65,6 +65,35 @@ Exec=little-drivers
 Icon=little-drivers
 Categories=Game;
 DESKTOP
+# AppStream metadata (software centres, and silences appimagetool's warning)
+mkdir -p "$appdir/usr/share/metainfo"
+cat > "$appdir/usr/share/metainfo/com.littledrivers.game.appdata.xml" <<APPDATA
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.littledrivers.game</id>
+  <name>Little Drivers</name>
+  <summary>An open-world car game for kids</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer_name>Little Drivers</developer_name>
+  <description>
+    <p>Drive around open towns, race tracks, safari and jungle runs, the sea and more. Collect stars, honk the horn, race animal go-karts and play maths games. Made for kids, with nothing to fail.</p>
+    <p>Play with the keyboard, a gamepad or the mouse.</p>
+  </description>
+  <launchable type="desktop-id">com.littledrivers.game.desktop</launchable>
+  <url type="homepage">https://github.com/rajeevan/little-drivers</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>little-drivers</binary>
+  </provides>
+  <releases>
+    <release version="$version" date="$(date -u +%Y-%m-%d)"/>
+  </releases>
+</component>
+APPDATA
 cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
