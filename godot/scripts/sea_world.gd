@@ -82,7 +82,7 @@ func _islands() -> void:
 		tries += 1
 		var r := world.range_f(9.0, 24.0)
 		var c := Vector2(world.range_f(-240, 240), world.range_f(-240, 240))
-		if c.length() < 45.0 + r or _near_island(c, r + 45.0):
+		if c.length() < 45.0 + r or _near_island(c, r + 45.0) or world.edge_out(c, r + 12.0):
 			continue
 		world.islands.append({"c": c, "r": r})
 		# a foam ring, the sandy beach and (on bigger ones) a grassy middle
@@ -192,12 +192,13 @@ func _gate_trails() -> void:
 
 ## A ring of buoys marks the edge of the sea you can ride on.
 func _edge_buoys() -> void:
-	var e := World.HALF
-	var t := -e
-	while t <= e:
-		for pt in [Vector2(t, -e), Vector2(t, e), Vector2(-e, t), Vector2(e, t)]:
-			world.put("watercraft/buoy-flag", pt.x, pt.y, 0.0, 2.2, -0.2)
-		t += 20.0
+	var poly := world.outline_polygon(360)
+	var last := Vector2(INF, INF)
+	for pt in poly:
+		if pt.distance_to(last) < 20.0:
+			continue
+		last = pt
+		world.put("watercraft/buoy-flag", pt.x, pt.y, 0.0, 2.2, -0.2)
 
 ## Loose buoys bobbing about that you can push.
 func _buoys() -> void:

@@ -806,8 +806,7 @@ func _update_loose(dt: float, car: CarPhysics) -> void:
 					var vn: float = o.vel.dot(n)
 					if vn < 0.0:
 						o.vel -= n * vn * 1.6
-			var e2: float = World.HALF - o.r - 0.5
-			pos = pos.clamp(Vector2(-e2, -e2), Vector2(e2, e2))
+			pos = world.clamp_to_edge(pos, o.r + 0.5)
 			if near:
 				for e in ends:
 					var d2: float = pos.distance_to(e)

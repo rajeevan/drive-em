@@ -204,15 +204,16 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 					bump = maxf(bump, _contact(p, pc[1], f, dt))
 			if not hit:
 				break
-		var e: float = world.HALF - half_w - 0.6
-		if absf(x) > e or absf(z) > e:
+		var edge_p := Vector2(x, z)
+		var inside_p: Vector2 = world.clamp_to_edge(edge_p, half_w + 0.6)
+		if inside_p != edge_p:
 			if absf(speed) > 7.0:
 				bump = maxf(bump, absf(speed))
 				speed = -speed * 0.3
 			else:
 				speed *= 0.5
-			x = clampf(x, -e, e)
-			z = clampf(z, -e, e)
+			x = inside_p.x
+			z = inside_p.y
 		# small stones: a little hop, no stopping
 		if world.has_method("bump_at"):
 			var found := {}

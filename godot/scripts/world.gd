@@ -111,6 +111,7 @@ var _scene_cache := {}
 
 func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	rng.seed = seed_value
+	outline_on = false
 	map_id = which if MAPS.has(which) else "town"
 	var want_tint := GHOST_TINT if map_id == "ghost" else Color.WHITE
 	if want_tint != tint:
@@ -122,11 +123,13 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 		_finish()
 		return
 	if map_id == "sea":
+		_set_outline(seed_value)
 		SeaWorld.new().build(self)
 		_finish()
 		return
 	if map_id == "wetland":
 		run_zone = GameData.Zone.FARM
+		_set_outline(seed_value)
 		WetlandWorld.new().build(self)
 		_finish()
 		return
@@ -140,6 +143,7 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	# everything is laid out on a square grid first, then bent (see warp())
 	warp_on = true
 	_set_warp(seed_value)
+	_set_outline(seed_value)
 	_build_ground()
 	_child_mark = get_child_count()
 	_choose_hills()
@@ -160,6 +164,7 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	# the hand-made colliders were rough circles: keep only water and the car wash,
 	# and give every model a snug one from its real shape instead
 	_bend_world()
+	_trim_to_outline()
 	# clear models out from under the fuel station canopies
 	if not fuel_stations.is_empty():
 		recorded = recorded.filter(func(r):
@@ -316,6 +321,8 @@ func pond_at(x: float, z: float, r := 0.0) -> int:
 	return -1
 
 func _blocked_raw(x: float, z: float, r: float) -> bool:
+	if outline_on and edge_out(Vector2(x, z), r + 10.0):
+		return true
 	for c in colliders:
 		if c.penetration(x, z, r) != Vector2.ZERO:
 			return true
@@ -339,6 +346,16 @@ func _build_ground() -> void:
 	mat.set_shader_parameter("warp_a", WARP_A if warp_on else 0.0)
 	mat.set_shader_parameter("warp_ph", Vector4(_wp[0], _wp[1], _wp[2], _wp[3]))
 	mat.set_shader_parameter("warp_k", Vector2(_wp[4], _wp[5]))
+	mat.set_shader_parameter("ol_on", outline_on)
+	mat.set_shader_parameter("ol_a", Vector4(_ol[0], _ol[1], _ol[2], _ol[3]))
+	mat.set_shader_parameter("ol_b", Vector4(_ol[4], 1.0 if map_id == "seaside" else 0.0, 0, 0))
+	var oc := Color("6f9a72")
+	if map_id == "dunes":
+		oc = Color("cfae72")
+	elif map_id == "ghost":
+		oc = Color("2f2646")
+	mat.set_shader_parameter("out_col", Vector3(oc.r, oc.g, oc.b))
+	_ground_mat = mat
 	g.material_override = mat
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if map_id == "race" and race_track_id == "space":
@@ -354,28 +371,16 @@ func _build_ground() -> void:
 		hill_cols = [Color("d9bd86"), Color("cfae72"), Color("e3c993"), Color("c9a468")]
 	elif map_id == "ghost":
 		hill_cols = [Color("3a2d52"), Color("2f2646"), Color("453562"), Color("35294d")]
+	if outline_on:
+		_build_outline_edge(hill_cols)
+		return
 	var n := 44
 	for i in n:
 		var a := i * TAU / n + range_f(-0.05, 0.05)
 		if map_id == "seaside" and cos(a) > 0.3:
 			continue   # the sea is out that way
 		var rr := HALF * 1.45 + range_f(0.0, 40.0)
-		var hill := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radial_segments = 16
-		sm.rings = 8
-		var r := range_f(45.0, 75.0)
-		sm.radius = r
-		sm.height = r * 2.0
-		hill.mesh = sm
-		hill.scale = Vector3(1.0, range_f(0.35, 0.7), 1.0)
-		hill.position = Vector3(cos(a) * rr, 0.0, sin(a) * rr)
-		var hm := StandardMaterial3D.new()
-		hm.albedo_color = pick(hill_cols)
-		hm.roughness = 0.9
-		hill.material_override = hm
-		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(hill)
+		_hill(Vector3(cos(a) * rr, 0.0, sin(a) * rr), range_f(45.0, 75.0), pick(hill_cols))
 
 	# low striped fence around the edge
 	var e := HALF
@@ -402,6 +407,70 @@ func _build_ground() -> void:
 			add_child(mi)
 		t += 4.0
 		k += 1
+
+func _hill(pos: Vector3, r: float, col: Color) -> void:
+	var hill := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radial_segments = 16
+	sm.rings = 8
+	sm.radius = r
+	sm.height = r * 2.0
+	hill.mesh = sm
+	hill.scale = Vector3(1.0, range_f(0.35, 0.7), 1.0)
+	hill.position = pos
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = col
+	hm.roughness = 0.9
+	hill.material_override = hm
+	hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(hill)
+
+## The organic edge: a striped fence along the outline, with a double row of
+## hills behind it (and the corners of the old square filled with more hills).
+func _build_outline_edge(hill_cols: Array) -> void:
+	var poly := outline_polygon(240)
+	var red := _flat_mat(Color("e63946"))
+	var white := _flat_mat(Color("ffffff"))
+	if map_id == "ghost":
+		red = _flat_mat(Color("221a30"))
+		white = _flat_mat(Color("5a3f86"))
+	var n := poly.size()
+	var k := 0
+	for i in n:
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % n]
+		if map_id == "seaside" and (a.x > 200.0 or b.x > 200.0):
+			continue
+		var seg := b - a
+		var len := seg.length()
+		var mid := (a + b) * 0.5
+		if len < 0.1:
+			continue
+		var pieces := maxi(1, int(round(len / 4.0)))
+		for j in pieces:
+			var c := a + seg * ((j + 0.5) / pieces)
+			var bm := BoxMesh.new()
+			bm.size = Vector3(len / pieces + 0.1, 1.0, 0.5)
+			var mi := MeshInstance3D.new()
+			mi.mesh = bm
+			mi.material_override = red if k % 2 == 0 else white
+			mi.position = Vector3(c.x, 0.5, c.y)
+			mi.rotation.y = -atan2(seg.y, seg.x)
+			add_child(mi)
+			k += 1
+	# hills: first a row hugging the outline, then fill outward to the old square
+	var step := 8
+	for i in range(0, n, step):
+		var p: Vector2 = poly[i]
+		if map_id == "seaside" and p.x > 200.0:
+			continue
+		var out := p.normalized()
+		for row in 2:
+			var rr := range_f(40.0, 70.0)
+			var q := p + out * (rr * (0.8 + row * 1.0) + 6.0)
+			if map_id == "seaside" and q.x > 230.0:
+				continue
+			_hill(Vector3(q.x, 0.0, q.y), rr, pick(hill_cols))
 
 func _flat_mat(c: Color, rough := 0.7) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -1071,7 +1140,9 @@ func _pond(cx: float, cz: float, r: float) -> void:
 func _build_outer_ring() -> void:
 	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
 	var placed := 0
-	while placed < 7:
+	var pond_tries := 0
+	while placed < 7 and pond_tries < 400:
+		pond_tries += 1
 		var x := range_f(-HALF + 15.0, HALF - 15.0)
 		var z := range_f(-HALF + 15.0, HALF - 15.0)
 		if absf(x) < inner + 8.0 and absf(z) < inner + 8.0:
@@ -1329,6 +1400,8 @@ func nearby(x: float, z: float) -> Array:
 	return grid.get(_key(floori(x / CELL), floori(z / CELL)), _EMPTY)
 
 func blocked(x: float, z: float, r: float) -> bool:
+	if outline_on and edge_out(Vector2(x, z), r):
+		return true
 	for c in nearby(x, z):
 		if c.penetration(x, z, r) != Vector2.ZERO:
 			return true
@@ -1670,6 +1743,77 @@ func _set_warp(seed_value: int) -> void:
 	_wp = [r.randf() * TAU, r.randf() * TAU, r.randf() * TAU, r.randf() * TAU, r.randf_range(0.8, 1.2), r.randf_range(0.8, 1.2)]
 var _child_mark := 0
 
+# ------------------------------------------------------------------ organic outline
+## The open maps used to end in a square fence. Now the playable land has a
+## rounded, wobbly outline (a different one per map and per new layout): the
+## fence, the hills, the ground colour, the car's edge-of-world wall and the
+## mini-map all follow it. It is always inside the old square.
+var outline_on := false
+## n (squareness), amp (how deep the dents go), then three wobble phases
+var _ol := [3.4, 0.1, 0.0, 0.0, 0.0]
+var _ground_mat: ShaderMaterial
+
+func _set_outline(seed_value: int) -> void:
+	outline_on = true
+	var r := RandomNumberGenerator.new()
+	if seed_value == 7:
+		r.seed = 9100 + map_id.hash() % 1000
+	else:
+		r.seed = seed_value * 57 + 13
+	_ol = [r.randf_range(2.1, 3.3), r.randf_range(0.14, 0.3), r.randf() * TAU, r.randf() * TAU, r.randf() * TAU]
+
+## How far p is towards the edge: 1.0 on the outline, below 1 inside.
+func edge_f(x: float, z: float) -> float:
+	if not outline_on:
+		return maxf(absf(x), absf(z)) / HALF
+	var ax := absf(x) / HALF
+	var az := absf(z) / HALF
+	if map_id == "seaside" and x > 0.0:
+		ax *= 0.3   # the sea side is open water, not an edge
+	var n: float = _ol[0]
+	var d := pow(pow(ax, n) + pow(az, n), 1.0 / n)
+	var a := atan2(z, x)
+	var s := sin(2.0 * a + _ol[2]) * 0.4 + sin(3.0 * a + _ol[3]) * 0.4 + sin(5.0 * a + _ol[4]) * 0.2
+	return d / (1.0 - float(_ol[1]) * (0.5 + 0.5 * s))
+
+## True when p is beyond the outline, less a margin.
+func edge_out(p: Vector2, margin := 0.0) -> bool:
+	if not outline_on:
+		return false
+	if edge_f(p.x, p.y) <= 1.0 - margin / maxf(p.length(), 60.0):
+		return false
+	return true
+
+## Pulls p back inside the outline, r short of it.
+func clamp_to_edge(p: Vector2, r: float) -> Vector2:
+	if not outline_on:
+		var e := HALF - r
+		return Vector2(clampf(p.x, -e, e), clampf(p.y, -e, e))
+	if not edge_out(p, r):
+		return p
+	var f := edge_f(p.x, p.y)
+	var target := 1.0 - r / maxf(p.length(), 60.0)
+	return p * (target / f)
+
+## The outline as a polygon (n points, counter-clockwise from +x), and the
+## square corner beyond each of them. Used by the mini-map.
+func outline_polygon(n := 96) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in n:
+		var a := TAU * i / n
+		var d := Vector2(cos(a), sin(a))
+		var lo := 0.0
+		var hi := HALF * 1.5
+		for _k in 14:
+			var mid := (lo + hi) * 0.5
+			if edge_f(d.x * mid, d.y * mid) > 1.0:
+				hi = mid
+			else:
+				lo = mid
+		out.append(d * minf(lo, HALF / maxf(absf(d.x), absf(d.y))))
+	return out
+
+
 ## How far the grid point p moves when the world is bent.
 func warp_d(p: Vector2) -> Vector2:
 	if not warp_on:
@@ -1823,6 +1967,21 @@ func _bend_world() -> void:
 	start_dir = warp_dir(Vector2(0, -4), Vector2(0, 1))
 	start_pos = warp(Vector2(0, -4))
 	_warp_ready = true
+
+## Drops everything that ended up beyond the outline (after bending).
+func _trim_to_outline() -> void:
+	recorded = recorded.filter(func(r):
+		var t: Transform3D = r[1]
+		return not edge_out(Vector2(t.origin.x, t.origin.z), 1.0))
+	ramps = ramps.filter(func(o): return not edge_out(Vector2(o.x, o.z), 6.0))
+	boosters = boosters.filter(func(o): return not edge_out(Vector2(o.x, o.z), 6.0))
+	puddles = puddles.filter(func(o): return not edge_out(Vector2(o.x, o.z), 6.0))
+	animal_paths = animal_paths.filter(func(o): return not edge_out(o.a, 6.0) and not edge_out(o.b, 6.0))
+	fuel_stations = fuel_stations.filter(func(o): return not edge_out(o.p, 8.0))
+	wanderers = wanderers.filter(func(o): return not edge_out((o.home as Rect2).get_center(), 12.0))
+	heart_spots = heart_spots.filter(func(p): return not edge_out(p, 6.0))
+	balloon_spots = balloon_spots.filter(func(p): return not edge_out(p, 6.0))
+	colliders = colliders.filter(func(c): return c.kind == "water" or not edge_out(Vector2(c.cx(), c.cz()), 0.0))
 
 # ------------------------------------------------------------------ road hills & potholes
 
@@ -2047,9 +2206,16 @@ func _build_road_surfaces() -> void:
 			var line := PackedVector2Array()
 			var t := lo
 			while t <= hi + 0.1:
-				line.append(warp(Vector2(r, t) if v else Vector2(t, r)))
+				var wq := warp(Vector2(r, t) if v else Vector2(t, r))
+				if edge_out(wq, 1.0):
+					if line.size() > 1:
+						road_lines.append(line)
+					line = PackedVector2Array()
+				else:
+					line.append(wq)
 				t += 8.0
-			road_lines.append(line)
+			if line.size() > 1:
+				road_lines.append(line)
 			# painted lines, left out at the crossings
 			var k := 0
 			for seg in ROADS.size() - 1:
@@ -2115,6 +2281,8 @@ func _strip(st: SurfaceTool, r: float, v: bool, a: float, b: float, c0: float, c
 			var p01: Vector3 = rows[i][j + 1][0]
 			var p10: Vector3 = rows[i + 1][j][0]
 			var p11: Vector3 = rows[i + 1][j + 1][0]
+			if outline_on and (edge_out(Vector2(p00.x, p00.z), 1.0) or edge_out(Vector2(p11.x, p11.z), 1.0) or edge_out(Vector2(p01.x, p01.z), 1.0) or edge_out(Vector2(p10.x, p10.z), 1.0)):
+				continue
 			if ground:
 				# per-corner colours (the grass changes from land to land)
 				var cs := [rows[i][j][1], rows[i][j + 1][1], rows[i + 1][j + 1][1], rows[i + 1][j][1]]
