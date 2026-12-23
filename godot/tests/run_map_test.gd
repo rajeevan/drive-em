@@ -52,7 +52,7 @@ func _process(_d):
 	var w := (target - p).normalized()
 	# drive like a child would: point the finger where to go (the car backs up by itself if stuck)
 	main.settings.turn_view = false
-	main.settings.rider_view = false
+	main.settings.chase_view = false
 	main.test_input = null
 	main.hud.point_dir = Vector2(-w.x, -w.y)
 	main.hud.point_power = 1.0

@@ -475,7 +475,7 @@ func _process(delta: float) -> void:
 			_update_camera(dt)
 		return
 	sky.update(dt, Vector3(car.x, 0, car.z), Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed)
-	hud.wipers = settings.rider_view and sky.rain > 0.3 and not park.riding
+	hud.wipers = settings.chase_view and sky.rain > 0.3 and not park.riding
 	if race != null:
 		_race_step(dt, delta)
 		return
@@ -506,7 +506,7 @@ func _process(delta: float) -> void:
 	var steer := 0.0
 	var throttle := 0.0
 	if not _paused:
-		hud.absolute = not (settings.turn_view or settings.rider_view or settings.gamepad)
+		hud.absolute = not (settings.turn_view or settings.chase_view or settings.gamepad)
 		hud.keyboard_drive()
 		steer = hud.steer
 		throttle = hud.throttle
@@ -1011,16 +1011,16 @@ func _point_drive(dt: float, dir: Vector2, power: float) -> Vector2:
 	var throttle := power * lerpf(1.0, 0.5, clampf(absf(diff) / PI * 1.5, 0.0, 1.0))
 	return Vector2(steer, throttle)
 
-## Switches the camera between the normal high view and the low City Rider view.
+## Moves the camera for the chosen view.
 ## Three views: the map stays still (north up, seen from high behind), the map turns
-## with the car, or City Rider (low and close behind the car, seeing far ahead).
+## with the car, or Chase Cam (low and close behind the car, seeing far ahead).
 func _update_camera(dt: float, snap := false) -> void:
 	var z := clampf(settings.zoom, 0.5, 3.0)
 	var target := Vector3(car.x, car.ground_h + (car.hop - car.ground_h) * 0.3, car.z)
 	var height: float
 	var back: float
 	var ahead: float
-	if settings.rider_view:
+	if settings.chase_view:
 		_cam_heading = lerp_angle(_cam_heading, car.heading, minf(1.0, dt * 5.0))
 		height = 6.8 * z
 		back = 10.0 * z
@@ -1037,14 +1037,14 @@ func _update_camera(dt: float, snap := false) -> void:
 		ahead = 0.0
 	var fwd := Vector3(sin(_cam_heading), 0, cos(_cam_heading))
 	var look := target + fwd * ahead
-	if not settings.rider_view and not settings.turn_view:
+	if not settings.chase_view and not settings.turn_view:
 		# the map stays still; the camera glides a little ahead of where the car is going
 		var vel := Vector3(sin(car.move_heading), 0, cos(car.move_heading)) * car.speed
 		var lead := vel / CarPhysics.MAX_SPEED * 7.0 * z
 		_lead = lead if snap else _lead.lerp(lead, minf(1.0, dt * 1.2))
 		look = target + _lead
 	var desired := look - fwd * back + Vector3.UP * height
-	if settings.rider_view:
+	if settings.chase_view:
 		desired = target - fwd * back + Vector3.UP * height
 	if snap:
 		_cam_pos = desired
@@ -1054,7 +1054,7 @@ func _update_camera(dt: float, snap := false) -> void:
 		_cam_look = _cam_look.lerp(look, minf(1.0, dt * 8.0))
 	# no camera shake: a moving screen makes some people feel sick
 	camera.position = _cam_pos
-	camera.fov = 62.0 if settings.rider_view else 55.0
+	camera.fov = 62.0 if settings.chase_view else 55.0
 	camera.look_at(_cam_look, Vector3.UP)
 
 ## Auto graphics: if the game runs slowly for a while, step down a level (remembered).
@@ -1081,7 +1081,7 @@ func _watch_speed(delta: float) -> void:
 			_fps_wait = 3.0
 
 ## The floating arrow: points the way to whoever you're chasing (the cheeky car in
-## police chase, the rival on the runs), or to the nearest star in City Rider.
+## police chase, the rival on the runs), or to the nearest star. Only shown when the Helper arrow setting is on.
 func _update_guide(dt: float) -> void:
 	var cp := Vector2(car.x, car.z)
 	var target = null
@@ -1103,15 +1103,15 @@ func _update_guide(dt: float) -> void:
 			target = rp
 	elif world.map_id == "sea" and sea_fun.next_gate_near(cp) != null:
 		target = sea_fun.next_gate_near(cp)
-	elif settings.rider_view:
+	else:
 		var best := INF
 		for p in extras.star_positions():
 			var d := cp.distance_squared_to(p)
 			if d < best:
 				best = d
 				target = p
-	var show: bool = target != null and (target as Vector2).distance_to(cp) > 14.0 and (urgent or settings.rider_view or _police_on() or world.is_run() or world.map_id == "sea")
-	guide.update_guide(dt, cp, target if show else null, settings.rider_view)
+	var show: bool = settings.guide_arrow and target != null and (target as Vector2).distance_to(cp) > 14.0
+	guide.update_guide(dt, cp, target if show else null)
 
 # ------------------------------------------------------------------ events
 
