@@ -39,6 +39,7 @@ version first fixes that, but it also erases the stars and settings.
 
 - **Driving dial:** the car drives where your finger points, and faster further from the centre.
 - **Gamepad buttons (optional):** in Settings > View, choose "Gamepad buttons": steer left and right on the left, go and reverse on the right, plus the horn and boost buttons.
+- **Keyboard and gamepad (Linux and other computers):** see [Play on Linux](#play-on-linux) for the keys and buttons. They are also listed in Settings > View.
 - **Zoom:** Settings > View > "Adjust zoom" hides the menu so you see only the game, with a tall zoom bar on the right and a big OK button that returns to Settings.
   To go the other way it brakes first, then turns or reverses.
 - **Yellow button:** the horn. The fire truck, ambulance, ice cream van and tractor have their own.
@@ -46,7 +47,7 @@ version first fixes that, but it also erases the stars and settings.
 - **Arrow near the car:** shows the way, for example to a delivery, the car you are chasing or, when
   the tank is low, a fuel station. In the City Rider view it also points to the nearest star.
 - **Gear icon:** settings. The game pauses while they are open.
-- **Android back button:** closes what is open, or opens the pause menu, where you can exit.
+- **Android back button** (Esc or gamepad Start on a computer): closes what is open, or opens the pause menu, where you can exit.
 
 ### Maps
 
@@ -97,12 +98,36 @@ Two to four tablets on the same Wi-Fi can drive in the same world.
 - **If a turning map gives a headache:** settings > **View** > **Map stays still**, the default.
   **City Rider** is the low view behind the car shown in the pictures above.
 
+## Play on Linux
+
+Each release also has a Linux (64-bit) build next to the APK. It uses the GL Compatibility
+renderer, so it needs a graphics driver with OpenGL 3.3 and runs on the GPU.
+
+- **AppImage** (`Little_Drivers-vX.Y.Z-x86_64.AppImage`): works on most distributions without installing anything.
+  Make it executable (`chmod +x Little_Drivers-*.AppImage`) and run it. If your system has no FUSE,
+  run it with `--appimage-extract-and-run`.
+- **Zip** (`little-drivers-vX.Y.Z-linux-x86_64.zip`): unpack it and run `./little-drivers.x86_64`. Keep the `.pck` file next to it.
+
+There is no .deb or .rpm. Say so if you want one.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Drive, steer | Arrow keys or W A S D | Left stick or D-pad to steer, right trigger or A to go |
+| Brake or reverse | Down arrow, S or Space | Left trigger or B |
+| Horn | H | X |
+| Boost (Race Track) | B or Shift | Y |
+| Siren and lights (police car) | E and L | Right and left bumper |
+| Pause menu (settings, change map, exit) | Esc or P | Start |
+
+The mouse works like a finger on the touch screen, so the on-screen dial and buttons also work.
+The menus are used with the mouse. The mapping is made in `godot/scripts/controls.gd`.
+
 ## Run it on a computer
 
 1. Download the [Godot 4.8 editor](https://github.com/godotengine/godot/releases/tag/4.8-stable)
    (the standard version, not .NET).
 2. Clone this repository and import `godot/project.godot` in Godot.
-3. Press F5. Drive with the arrow keys, WASD or a gamepad, and use the mouse as a finger.
+3. Press F5. Drive with the arrow keys, WASD or a gamepad (see [Play on Linux](#play-on-linux)), and use the mouse as a finger.
 
 The commands below run from the top folder of the repository and expect Godot to be on your `PATH`
 as `godot`. After a fresh clone, let Godot import the models and sounds once:

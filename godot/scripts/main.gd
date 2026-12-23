@@ -80,6 +80,7 @@ var force_quality := -2
 var force_seed := -1
 
 func _ready() -> void:
+	Controls.setup()
 	get_tree().quit_on_go_back = false
 	settings.load_settings()
 	parental.load_state()
@@ -1576,33 +1577,41 @@ func _on_setting_changed(what: String) -> void:
 		"exit":
 			_ask_exit()
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") and not (event is InputEventKey and (event as InputEventKey).echo):
+		_go_back()
+		get_viewport().set_input_as_handled()
+
+## Back (Android back button, Esc or gamepad Start): always one step out. Picker/menus close,
+## and in the game it opens the pause menu, where you can leave the game.
+func _go_back() -> void:
+	if net_ui != null and parental_ui == null:
+		_close_net_ui()
+	elif parental_ui != null:
+		if parental_ui.mode == "panel":
+			_close_parental()
+		elif parental_ui.mode != "lock":
+			parental_ui._on_key("back")
+	elif picker != null:
+		_on_map_picked(settings.map)
+	elif results_box != null:
+		_results_choice("again")
+	elif _confirm_box != null:
+		_close_confirm()
+	elif panel != null:
+		if panel.zoom_mode:
+			panel.end_zoom()
+		else:
+			_close_settings()
+	elif pause_menu != null:
+		_close_pause()
+	else:
+		_open_pause()
+
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			# back always goes one step out: picker/menus close, and in the game
-			# it opens the pause menu (where you can leave the game)
-			if net_ui != null and parental_ui == null:
-				_close_net_ui()
-			elif parental_ui != null:
-				if parental_ui.mode == "panel":
-					_close_parental()
-				elif parental_ui.mode != "lock":
-					parental_ui._on_key("back")
-			elif picker != null:
-				_on_map_picked(settings.map)
-			elif results_box != null:
-				_results_choice("again")
-			elif _confirm_box != null:
-				_close_confirm()
-			elif panel != null:
-				if panel.zoom_mode:
-					panel.end_zoom()
-				else:
-					_close_settings()
-			elif pause_menu != null:
-				_close_pause()
-			else:
-				_open_pause()
+			_go_back()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
 			settings.save()
 			parental.save()
