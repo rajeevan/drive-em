@@ -172,6 +172,7 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 			return str(r[0]).contains("road") or not under_fuel_canopy(Vector2(t.origin.x, t.origin.z), 2.5))
 	for r in recorded:
 		_place(r[0], r[1], r[2])
+	houses = houses.filter(func(h): return not edge_out(h.door, 6.0))
 	_build_road_surfaces()
 	_build_potholes()
 	_scatter_details()
@@ -1213,6 +1214,8 @@ func _build_road_features() -> void:
 		var tmp = slots[i]; slots[i] = slots[j]; slots[j] = tmp
 	# keep road features off the hills
 	slots = slots.filter(func(sp): return not _on_hill_road(Vector2(sp.x, sp.z), 10.0))
+	# keep them inside the organic outline, with room for the fuel stations' canopies
+	slots = slots.filter(func(sp): return not edge_out(warp(Vector2(sp.x, sp.z)), 25.0))
 	# keep the road in front of the theme park gate clear
 	if not theme_park.is_empty():
 		slots = slots.filter(func(sp): return Vector2(sp.x, sp.z).distance_to(theme_park.road_point) > 25.0)
