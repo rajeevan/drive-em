@@ -50,12 +50,6 @@ var fuel := -1.0
 var fuel_filling := false
 var fuel_spots: Array = []
 var gate_spots: Array = []   # Open Sea: the next gate of each trail
-## Maths mode: the sum on screen ("" when off), which sum of the round, right first time.
-var maths_text := ""
-var maths_number := 0
-var maths_score := 0
-var answer_spots: Array = []
-var answer_hint = null
 ## Riding the rollercoaster: only messages show.
 var riding := false
 # race track
@@ -111,6 +105,9 @@ func dial_radius() -> float:
 func _right_side() -> bool:
 	# the side WITHOUT the dial
 	return settings == null or not settings.dial_on_right
+
+func _touch() -> bool:
+	return settings == null or settings.touch_controls
 
 # ---- gamepad layout: steer left/right on the left, go and reverse on the right
 func _pad() -> bool:
@@ -228,6 +225,8 @@ func _pad_held(w: String) -> bool:
 	return _touches.values().has(w)
 
 func _hit(p: Vector2) -> String:
+	if not _touch():
+		return "gear" if gear_icon_rect().grow(16).has_point(p) else ""
 	if _pad():
 		for w in ["left", "right", "gas", "rev"]:
 			if p.distance_to(pad_center(w)) < pad_radius() * 1.2:
@@ -346,26 +345,26 @@ func _draw() -> void:
 		_draw_wipers(s)
 	if underwater:
 		_draw_underwater()
-	if _pad():
-		_draw_pad(s)
-	else:
-		_draw_dial(s)
-	_draw_horn(s)
-	if police:
-		_draw_police_buttons(s)
-	if race:
-		_draw_race(s)
-	if jump:
-		_draw_jump(s)
+	if _touch():
+		if _pad():
+			_draw_pad(s)
+		else:
+			_draw_dial(s)
+		_draw_horn(s)
+		if police:
+			_draw_police_buttons(s)
+		if race:
+			_draw_race(s)
+		if jump:
+			_draw_jump(s)
 	_draw_speedbar(s)
 	_draw_stars(s)
 	_draw_fuel(s)
 	_draw_gear_icon(s)
 	_draw_map(s)
-	_draw_maths(s)
 	if zone_time > 0.0 and zone_name != "":
 		var a := clampf(zone_time, 0.0, 1.0)
-		var y := (300.0 if maths_text != "" else 150.0) * s
+		var y := 150.0 * s
 		var w := 520.0 * s
 		draw_rect(Rect2(size.x * 0.5 - w * 0.5, y - 52.0 * s, w, 72.0 * s), Color(1, 1, 1, 0.75 * a), true)
 		_text(Vector2(size.x * 0.5 - w * 0.5, y), zone_name, int(48 * s), Color(1, 0.45, 0.1, a), HORIZONTAL_ALIGNMENT_CENTER, w, int(10 * s))
@@ -550,12 +549,6 @@ func _draw_speedbar(s: float) -> void:
 func _draw_stars(s: float) -> void:
 	var r := Rect2(20 * s, 20 * s, 270 * s, 84 * s)
 	draw_rect(r, BG, true)
-	if maths_text != "":
-		# maths: right-first-time count and which sum of the ten
-		draw_texture_rect(_icons.star, Rect2(r.position + Vector2(10, 10) * s, Vector2(64, 64) * s), false, Color(0.55, 0.9, 0.5))
-		_text(Vector2(r.position.x + 84 * s, r.position.y + 58 * s), "%d" % maths_score, int(52 * s), Color(0.7, 1.0, 0.65), HORIZONTAL_ALIGNMENT_LEFT, -1, int(8 * s))
-		_text(Vector2(r.position.x + 150 * s, r.position.y + 56 * s), "sum %d/10" % maths_number, int(26 * s), Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, int(5 * s))
-		return
 	var pop := 1.0 + star_pop * 0.4
 	var icon := Rect2(r.position + Vector2(10, 10) * s - Vector2(32, 32) * s * (pop - 1.0), Vector2(64, 64) * s * pop)
 	draw_texture_rect(_icons.star, icon, false, Color(1, 0.85, 0.1))
@@ -621,16 +614,6 @@ func _draw_wipers(s: float) -> void:
 		var tip: Vector2 = pv + Vector2(cos(-ang), sin(-ang)) * len
 		draw_line(pv, tip, Color(0.1, 0.1, 0.12, 0.85), 9 * s, true)
 		draw_line(pv.lerp(tip, 0.35), tip, Color(0.25, 0.25, 0.3, 0.9), 5 * s, true)
-
-## The maths sum, big at the top of the screen.
-func _draw_maths(s: float) -> void:
-	if maths_text == "":
-		return
-	var w := 420.0 * s
-	var r := Rect2(size.x * 0.5 - w * 0.5, 108 * s, w, 80 * s)
-	draw_rect(r, Color(1, 1, 1, 0.85), true)
-	draw_rect(r, Color(0.3, 0.45, 0.75), false, 4 * s)
-	_text(Vector2(r.position.x, r.position.y + 62 * s), maths_text, int(58 * s), Color(0.2, 0.3, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w, int(6 * s))
 
 func _draw_gear_icon(s: float) -> void:
 	var r := gear_icon_rect()
@@ -729,10 +712,6 @@ func _draw_map(s: float) -> void:
 		var q: Vector2 = to_map.call(p)
 		draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color(0.85, 0.3, 0.25), true)
 		draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color.WHITE, false, 2 * s)
-	for p in answer_spots:
-		draw_circle(to_map.call(p), 5 * s, Color(1, 1, 1, blink))
-	if answer_hint != null:
-		draw_circle(to_map.call(answer_hint), 7 * s, Color(0.4, 0.9, 0.4, blink))
 	for p in friend_spots:
 		draw_circle(to_map.call(p), 7 * s, Color("3a86ff"))
 		draw_arc(to_map.call(p), 7 * s, 0, TAU, 16, Color.WHITE, 2 * s)

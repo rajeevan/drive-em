@@ -33,9 +33,6 @@ func _init():
 		["star", "star", 0.0, Vector2(0, 0.0), 30],
 		["fuel", "fuel", 0.0, Vector2(0, 0.3), 40],
 		["lowfuel", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
-		["maths", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
-		["maths_far", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40, 2.5],
-		["maths_wrong", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
 		["park", "park", 0.0, Vector2(0, 0.0), 30, 2.6],
 		["ride", "park", 0.0, Vector2(0, 0.0), 420],
 		["ride2", "park", 0.0, Vector2(0, 0.0), 260],
@@ -133,8 +130,7 @@ func _init():
 			["picker", null, 0.0, Vector2(0, 0), 20],
 			["preview", "loop:0.6", 0.0, Vector2(0, 0.5), 40, 2.6],
 			["fuel", "fuel", 0.0, Vector2(0, 0.3), 40],
-			["maths", "start", 0.0, Vector2(0, 0.0), 40],
-		]
+			]
 	if main.force_map == "race":
 		plan = [
 			["race_count", "race:count", 0.0, Vector2(0, 0.0), 40],
@@ -303,9 +299,6 @@ func _process(_d):
 			var pd: Dictionary = main.world.ponds[0]
 			p[1] = (pd.c as Vector2) + Vector2(pd.r + 4.0, 0)
 			p[2] = -PI * 0.5
-		if p[0].begins_with("maths") and not main.maths.active:
-			main.settings.maths_on = true
-			main._apply_maths()
 		if p[1] is String and (p[1] == "star" or p[1] == "fuel"):
 			var at: Vector2
 			var dir := Vector2(0, 1)
@@ -317,12 +310,6 @@ func _process(_d):
 				at = st.p - dir * 16.0
 			p[1] = at
 			p[2] = atan2(dir.x, dir.y)
-		if p[0] == "maths_wrong":
-			for b in main.maths.bubbles:
-				if b.value != main.maths.answer:
-					main.car.x = b.pos.x; main.car.z = b.pos.y
-					main.maths.update(0.016, main.car)
-					break
 		if p[1] is String:
 			var w = main.world
 			var at := Vector2.ZERO

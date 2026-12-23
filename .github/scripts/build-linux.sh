@@ -81,7 +81,7 @@ cat > "$appdir/usr/share/metainfo/com.littledrivers.game.appdata.xml" <<APPDATA
     <name>Little Drivers</name>
   </developer>
   <description>
-    <p>Drive around open towns, race tracks, safari and jungle runs, the sea and more. Collect stars, honk the horn, race animal go-karts and play maths games. Made for kids, with nothing to fail.</p>
+    <p>Drive around open towns, race tracks, safari and jungle runs, the sea and more. Collect stars, honk the horn, race animal go-karts. Made for kids, with nothing to fail.</p>
     <p>Play with the keyboard, a gamepad or the mouse.</p>
   </description>
   <launchable type="desktop-id">com.littledrivers.game.desktop</launchable>

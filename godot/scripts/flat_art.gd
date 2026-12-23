@@ -180,7 +180,7 @@ static func bat() -> ImageTexture:
 	_bat = ImageTexture.create_from_image(img)
 	return _bat
 
-## A soft white disc with a darker ring: the background of a maths answer.
+## A soft white disc with a darker ring (the racing-number disc in the garage).
 static func bubble() -> ImageTexture:
 	if _bubble != null:
 		return _bubble

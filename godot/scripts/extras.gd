@@ -20,7 +20,6 @@ var rng := RandomNumberGenerator.new()
 var time := 0.0
 
 var stars: Array = []          # {node, pos: Vector2, gone}
-var stars_on := true
 var hearts: Array = []         # {node, pos, gone, back}
 var balloons: Array = []       # {node, pos, colour, gone, back, mat}
 var booster_cd: Array = []
@@ -128,12 +127,6 @@ func take_star(i: int) -> void:
 		stars[i].node.visible = false
 		effects.sparkle(Vector3(stars[i].pos.x, 0, stars[i].pos.y))
 
-## Maths mode hides the stars (the answers float on the map instead).
-func set_stars_on(on: bool) -> void:
-	stars_on = on
-	for s in stars:
-		s.node.visible = on and not s.gone
-
 func stars_left() -> int:
 	var n := 0
 	for s in stars:
@@ -144,7 +137,7 @@ func stars_left() -> int:
 func star_positions() -> Array:
 	var out := []
 	for s in stars:
-		if not s.gone and stars_on:
+		if not s.gone:
 			out.append(s.pos)
 	return out
 
@@ -510,7 +503,7 @@ func update(dt: float, car: CarPhysics) -> void:
 	# stars
 	for si in stars.size():
 		var s: Dictionary = stars[si]
-		if s.gone or not stars_on:
+		if s.gone:
 			continue
 		var st: Sprite3D = s.star
 		# bob up and down and gently pulse
@@ -535,7 +528,7 @@ func update(dt: float, car: CarPhysics) -> void:
 				effects.sparkle(Vector3(s.pos.x, 0, s.pos.y))
 			fun.emit("star", Vector3(s.pos.x, 0, s.pos.y), stars_left())
 			star_index_taken.emit(si)
-	if stars_on and stars_left() == 0 and not stars.is_empty():
+	if stars_left() == 0 and not stars.is_empty():
 		fun.emit("all_stars", Vector3(cx, 0, cz), null)
 		if wait_for_host:
 			for s in stars:
