@@ -18,6 +18,7 @@ const STEER_RETURN := 9.0
 ## Most the car can turn (radians per second); about the same at every speed so it always answers.
 const MAX_YAW := 1.25
 const RADIUS := 1.0
+const JUMP_SPEED := 10.5
 
 var x := 0.0
 var z := 0.0
@@ -38,6 +39,11 @@ var ground_k := 1.0
 var fuel_k := 1.0
 ## On water (boats, jet skis): glides further and slides more in turns.
 var water := false
+## Horse riding: a wider turning circle (1 = a car), and a jump button.
+var yaw_scale := 1.0
+var can_jump := false
+## Set when a jump carried you over a low fence or log; the game reads and clears it.
+var cleared_low := false
 var boost_time := 0.0
 var wobble := 0.0
 var bump_cooldown := 0.0
@@ -141,7 +147,7 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 	steer_angle += (-smooth_steer * wheel_lock - steer_angle) * minf(1.0, dt * 10.0)
 	# turning rate: builds up over the first few metres per second, then eases off
 	# a little at top speed so fast driving stays calm
-	var yaw := MAX_YAW * clampf(vabs / 4.0, 0.0, 1.0) * (1.0 - 0.35 * clampf(vabs / MAX_SPEED, 0.0, 1.0))
+	var yaw := MAX_YAW * yaw_scale * clampf(vabs / 4.0, 0.0, 1.0) * (1.0 - 0.35 * clampf(vabs / MAX_SPEED, 0.0, 1.0))
 	if not in_air:
 		heading += -smooth_steer * yaw * signf(speed) * dt
 
@@ -180,6 +186,9 @@ func update(dt: float, steer: float, throttle: float, world) -> float:
 				for c in world.nearby(cx, cz):
 					var p: Vector2 = c.penetration(cx, cz, half_w)
 					if p != Vector2.ZERO:
+						if c.kind == "low" and hop > 0.45:
+							cleared_low = true   # jumping over a fence, log or hay bale
+							continue
 						pens.append([p, c])
 				if world.has_method("track_push"):
 					var tp: Vector2 = world.track_push(cx, cz, half_w)
@@ -263,6 +272,14 @@ func _contact(p: Vector2, c, f: Vector2, dt: float) -> float:
 		touch = maxf(touch, absf(speed))
 		last_hit = c
 	return 0.0
+
+## The horse jumps (about 1.5 m high, in the air for 0.6 s). Returns false if already in the air.
+func jump() -> bool:
+	if not can_jump or hop > 0.05 or rail:
+		return false
+	hop_vel = JUMP_SPEED
+	hop = 0.06
+	return true
 
 func launch(up_speed: float) -> void:
 	hop_vel = up_speed

@@ -39,6 +39,8 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
+	for i in 3:
+		_streams["hoof%d" % (i + 1)] = _make_hoof(i)
 	_skid = AudioStreamPlayer.new()
 	var st: AudioStreamWAV = load(S + "engine/skid_kenney.wav").duplicate()
 	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -79,3 +81,30 @@ func skid(on: bool, amount := 1.0) -> void:
 		_skid.volume_db = linear_to_db(maxf(volume * 0.35 * amount, 0.0001))
 	elif _skid.playing:
 		_skid.stop()
+
+
+## A soft wooden "clop" for a hoof, made from two quickly fading tones and a
+## tiny burst of noise (three slightly different ones, so a gallop is not a machine gun).
+func _make_hoof(variant: int) -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 0.16)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 100 + variant
+	var f1 := 210.0 + variant * 25.0
+	var f2 := 480.0 + variant * 40.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var tone := sin(TAU * f1 * t) * exp(-t * 38.0) * 0.7 + sin(TAU * f2 * t) * exp(-t * 60.0) * 0.4
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.35
+		var click := lp * exp(-t * 180.0) * 0.8
+		var v := clampf((tone + click) * 0.8, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	return w

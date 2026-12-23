@@ -44,6 +44,7 @@ version first fixes that, but it also erases the stars and settings.
   To go the other way it brakes first, then turns or reverses.
 - **Yellow button:** the horn. The fire truck, ambulance, ice cream van and tractor have their own.
 - **Orange boost button:** on the Race Track. It refills slowly, and faster with stars.
+- **Green jump button:** on the Wetland map, the horse jumps over hurdles, hay bales, crates and fences.
 - **Arrow near the car:** shows the way, for example to a delivery, the car you are chasing or, when
   the tank is low, a fuel station. In the City Rider view it also points to the nearest star.
 - **Gear icon:** settings. The game pauses while they are open.
@@ -61,9 +62,10 @@ version first fixes that, but it also erases the stars and settings.
 | Jungle Run | Race a rival round a twisty trail with puddles and leaf piles |
 | Open Sea | Ride a jet ski or speed boat over ramps and through trails of gates |
 | Race Track | Race three animal go-karts on Toy Park, Sky City, Moon or Space, with 11 animal drivers to pick from |
+| Wetland | Ride a horse (chestnut, dapple grey or palomino) along boardwalks past ponds, lily pads, frogs, reeds and thatched cottages, and jump the hurdles. No fuel, police or deliveries here |
 
 **New town** (or **New map**) in settings makes a fresh random layout of Toy Town, Seaside, Sand
-Dunes or the Open Sea.
+Dunes, the Open Sea or the Wetland.
 
 ### Stars, cars and games
 
@@ -117,6 +119,7 @@ There is no .deb or .rpm. Say so if you want one.
 | Brake or reverse | Down arrow, S or Space | Left trigger or B |
 | Horn | H | X |
 | Boost (Race Track) | B or Shift | Y |
+| Jump (Wetland horse) | J | Y |
 | Siren and lights (police car) | E and L | Right and left bumper |
 | Pause menu (settings, change map, exit) | Esc or P | Start |
 

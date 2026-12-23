@@ -68,7 +68,7 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	map_b.pressed.connect(func(): changed.emit("map"))
 	top.add_child(map_b)
 	# a fresh random layout for the open maps (roads, houses, hills, islands all move)
-	if settings.map in ["town", "seaside", "dunes", "sea"]:
+	if settings.map in ["town", "seaside", "dunes", "sea", "wetland"]:
 		var nb := Button.new()
 		nb.text = "  New town  " if settings.map == "town" else "  New map  "
 		nb.add_theme_font_size_override("font_size", 34)

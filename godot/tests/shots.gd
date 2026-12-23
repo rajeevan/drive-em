@@ -101,6 +101,25 @@ func _init():
 			["settings", null, 0.0, Vector2(0, 0), 20],
 			["preview_ride", Vector2(0, -4), 0.0, Vector2(0.15, 1.0), 120, 0.55],
 		]
+	if main.force_map == "wetland":
+		plan = [
+			["wet_start", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+			["wet_drive", Vector2(0, -4), 0.0, Vector2(0.0, 1.0), 110],
+			["wet_side", Vector2(0, -4), PI * 0.5, Vector2(0, 0.0), 20, 0.5],
+			["wet_side_run", Vector2(0, -4), PI * 0.5, Vector2(0, 1.0), 60, 0.5],
+			["preview_side", Vector2(0, -4), PI * 0.5, Vector2(0, 0.0), 20, 0.42],
+			["preview_pond", "pond", 0.0, Vector2(0, 0.0), 30, 1.5],
+			["wet_hurdles", Vector2(0, 14), 0.0, Vector2(0, 1.0), 20],
+			["wet_jump", Vector2(0, 14), 0.0, Vector2(0, 1.0), 38],
+			["wet_overview", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 6.0],
+			["wet_cottage", "cottage", 0.0, Vector2(0, 0.0), 30, 1.6],
+			["wet_pond", "pond", 0.0, Vector2(0, 0.0), 30, 1.6],
+			["wet_rider", "cottage", 0.0, Vector2(0, 0.0), 30],
+			["picker", null, 0.0, Vector2(0, 0), 20],
+			["picker_horse", null, 0.0, Vector2(0, 0), 20],
+			["preview", Vector2(0, 20), 0.0, Vector2(0, 0.5), 60, 2.2],
+			["preview_ride", Vector2(0, -4), 0.0, Vector2(0, 1.0), 120, 0.55],
+		]
 	if main.force_map in ["safari", "jungle"]:
 		plan = [
 			["run_start", "start", 0.0, Vector2(0, 0.0), 40],
@@ -145,6 +164,9 @@ func _init():
 
 func _process(_d):
 	f += 1
+	if f == 3 and OS.get_environment("HORSE") != "":
+		main.settings.horse_id = OS.get_environment("HORSE")
+		main._build_car()
 	if f < 5:
 		return false
 	if step >= plan.size():
@@ -153,7 +175,7 @@ func _process(_d):
 	var p = plan[step]
 	var n: int = p[4]
 	if f == 5:
-		if p[1] is Vector2 and not main.world.is_run() and main.world.map_id != "sea":
+		if p[1] is Vector2 and not main.world.is_run() and main.world.map_id != "sea" and main.world.map_id != "wetland":
 			# plan spots are on the town grid: bend them like the world
 			var d0: Vector2 = main.world.warp_dir(p[1], Vector2(sin(p[2]), cos(p[2])))
 			p[1] = main.world.warp(p[1])
@@ -272,6 +294,14 @@ func _process(_d):
 			p[2] = 0.0
 			if p[0] == "ride" or p[0] == "ride2":
 				main._start_ride()
+		if p[1] is String and p[1] == "cottage":
+			var cd: Dictionary = main.world.houses[0]
+			p[1] = (cd.door as Vector2) + (cd.door - cd.p).normalized() * 9.0
+			p[2] = atan2(-(cd.door - cd.p).x, -(cd.door - cd.p).y)
+		if p[1] is String and p[1] == "pond":
+			var pd: Dictionary = main.world.ponds[0]
+			p[1] = (pd.c as Vector2) + Vector2(pd.r + 4.0, 0)
+			p[2] = -PI * 0.5
 		if p[0].begins_with("maths") and not main.maths.active:
 			main.settings.maths_on = true
 			main._apply_maths()
@@ -318,8 +348,12 @@ func _process(_d):
 				dir = (loop[(i + 1) % loop.size()] - loop[i]).normalized()
 			p[1] = at
 			p[2] = atan2(dir.x, dir.y)
-		if p[0] == "picker" or p[0] == "picker_boat":
+		if p[0] == "wet_jump":
+			main._on_jump()
+		if p[0] == "picker" or p[0] == "picker_boat" or p[0] == "picker_horse":
 			main._open_picker()
+			if p[0] == "picker_horse":
+				main.picker._build.call_deferred("horse")
 			if p[0] == "picker_boat":
 				main.picker._build.call_deferred("boat")
 		if p[0] == "picker_track" or p[0] == "picker_driver":

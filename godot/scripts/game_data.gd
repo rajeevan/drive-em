@@ -28,6 +28,19 @@ const BOATS := [
 	{"id": "boat", "label": "Speed boat", "model": "watercraft/boat-speed-j", "len": 6.2, "stars": 0, "paint": false, "engine": "van", "boat": true},
 ]
 
+## What you ride in the Wetland (see HorseModel).
+const HORSES := [
+	{"id": "chestnut", "label": "Chestnut", "horse": "chestnut", "len": 3.0, "stars": 0, "paint": false},
+	{"id": "grey", "label": "Dapple grey", "horse": "grey", "len": 3.0, "stars": 0, "paint": false},
+	{"id": "palomino", "label": "Palomino", "horse": "palomino", "len": 3.0, "stars": 0, "paint": false},
+]
+
+static func horse_by_id(id: String) -> Dictionary:
+	for h in HORSES:
+		if h.id == id:
+			return h
+	return HORSES[0]
+
 static func boat_by_id(id: String) -> Dictionary:
 	for b in BOATS:
 		if b.id == id:
