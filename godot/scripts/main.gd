@@ -15,6 +15,7 @@ var sky: SkyWeather
 var delivery: Delivery
 var park: ThemePark
 var sea_fun: SeaFun
+var wetland_fun: WetlandFun
 var wpark: WaterPark
 var race: RaceGame
 var parental := Parental.new()
@@ -136,6 +137,16 @@ func _ready() -> void:
 	sea_fun.setup(world)
 	sea_fun.event.connect(_on_fun)
 	car.water = world.map_id == "sea"
+	if _horse_map():
+		# a horse: slower to pick up speed, wider turns, and it can jump
+		car.can_jump = true
+		car.yaw_scale = 0.72
+		car.speed_scale = 0.82
+		fuel.enabled = false
+		wetland_fun = WetlandFun.new()
+		add_child(wetland_fun)
+		wetland_fun.setup(world)
+		wetland_fun.event.connect(_on_fun)
 	if world.map_id == "race":
 		race = RaceGame.new()
 		add_child(race)
@@ -199,6 +210,9 @@ func _ready() -> void:
 	hud.horn_pressed.connect(_on_horn)
 	hud.siren_pressed.connect(func(): sfx.play("siren_short", 0.9))
 	hud.race = race != null
+	hud.jump = _horse_map()
+	hud.jump_pressed.connect(_on_jump)
+	visual.hoof.connect(_on_hoof)
 	hud.boost_pressed.connect(func():
 		if race != null and not race.try_boost():
 			sfx.play("plop", 0.4))
@@ -211,6 +225,8 @@ func _ready() -> void:
 	apply_graphics()
 	sky = SkyWeather.new()
 	add_child(sky)
+	if world.map_id == "wetland":
+		_wetland_mood()
 	sky.setup(settings, world, environment, sun, visual, settings.effective_quality())
 	engine.set_kind(settings.engine_for_car())
 	engine.start(true)
@@ -229,7 +245,7 @@ func _ready() -> void:
 
 ## Police chase only lives in the town.
 func _police_on() -> bool:
-	return settings.police_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "race"
+	return settings.police_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "race" and world.map_id != "wetland"
 
 # ------------------------------------------------------------------ map picker
 
@@ -248,6 +264,11 @@ func _open_picker(mode := "") -> void:
 
 func _on_map_picked(id: String) -> void:
 	sfx.play("click", 0.7)
+	if picker.horse != "" and picker.horse != settings.horse_id:
+		settings.horse_id = picker.horse
+		settings.save()
+		if id == settings.map:
+			_build_car()
 	if picker.boat != "" and picker.boat != settings.boat_id:
 		settings.boat_id = picker.boat
 		settings.save()
@@ -308,6 +329,22 @@ func apply_graphics() -> void:
 		environment.fog_depth_end = world.view_range() * 1.6
 		camera.far = world.view_range() * 1.6 + 60.0
 
+## Wetland: a soft, warm, storybook haze (muted greens and tans, golden light).
+func _wetland_mood() -> void:
+	var sm := environment.sky.sky_material as ProceduralSkyMaterial
+	sm.sky_top_color = Color("a9bfc0")
+	sm.sky_horizon_color = Color("eadfc4")
+	sm.ground_bottom_color = Color("9aa27a")
+	sm.ground_horizon_color = Color("eadfc4")
+	environment.background_color = Color("dfd8bc")
+	environment.ambient_light_color = Color(0.95, 0.9, 0.8)
+	environment.ambient_light_energy = 0.4
+	environment.fog_light_color = Color("e3dcc0")
+	environment.adjustment_saturation = 0.8
+	sun.light_color = Color(1.0, 0.92, 0.8)
+	sun.light_energy = 0.64
+	sun.rotation_degrees = Vector3(-38, -35, 0)
+
 func _setup_environment() -> void:
 	# a soft, matte, slightly muted look: gentle sky, warm sun, filmic tone mapping,
 	# a little less colour saturation
@@ -359,8 +396,10 @@ func _build_car() -> void:
 		entry = GameData.boat_by_id(settings.boat_id)
 	if world.map_id == "race":
 		entry = {"kart": settings.kart_animal, "kart_colour": _kart_colour(), "number": 1}
+	if world.map_id == "wetland":
+		entry = GameData.horse_by_id(settings.horse_id)
 	visual.build(entry, settings.colour, _police_on())
-	if not _police_on() and world.map_id != "sea" and world.map_id != "race":
+	if not _police_on() and world.map_id != "sea" and world.map_id != "race" and world.map_id != "wetland":
 		visual.add_garage(settings.garage_on.filter(func(id): return settings.garage_owned.has(id)))
 	visual.lights_on = false
 	if hud != null:
@@ -385,7 +424,7 @@ func _set_police(on: bool) -> void:
 		engine.set_kind(settings.engine_for_car())
 
 func _apply_audio_settings() -> void:
-	engine.volume = settings.engine_volume
+	engine.volume = 0.0 if _horse_map() else settings.engine_volume
 	sfx.volume = settings.effects_volume
 	music.volume_db = linear_to_db(maxf(settings.music_volume * 0.6 * _fade_music, 0.0001))
 	ambience.volume_db = linear_to_db(maxf(settings.effects_volume * 0.35, 0.0001))
@@ -404,6 +443,9 @@ func _switch_zone_audio(z: int) -> void:
 	if world.map_id == "sea":
 		m = "beach"
 		a = "amb_beach"
+	if world.map_id == "wetland":
+		m = "farm"
+		a = "amb_forest"
 	music.stream = _music_streams[m]
 	music.play()
 	ambience.stream = _amb_streams[a]
@@ -500,22 +542,22 @@ func _process(delta: float) -> void:
 	if stone:
 		sfx.play("snare", 0.18, randf_range(1.3, 1.6), 0.15)
 		effects.puff(_cp3())
-	if squeal:
+	if squeal and not _horse_map():
 		sfx.play("brake_squeak", clampf(absf(car.speed) / 14.0, 0.25, 0.6), randf_range(0.95, 1.05), 0.5)
 	if changed:
 		sfx.play("click", 0.35)
 	# reverse beeps while backing up
-	if car.reversing() and (absf(car.speed) > 0.2 or throttle < 0.0):
+	if car.reversing() and not _horse_map() and (absf(car.speed) > 0.2 or throttle < 0.0):
 		_reverse_beep -= dt
 		if _reverse_beep <= 0.0:
 			_reverse_beep = 0.75
 			sfx.play("reverse_beep", 0.45)
 	else:
 		_reverse_beep = 0.0
-	sfx.skid(car.drifting, clampf(absf(car.drift_angle) * 3.0, 0.4, 1.0))
+	sfx.skid(car.drifting and not _horse_map(), clampf(absf(car.drift_angle) * 3.0, 0.4, 1.0))
 
 	gearbox.update(dt, car.speed, CarPhysics.MAX_SPEED * car.speed_scale, throttle, car.reversing(), car.braking)
-	if gearbox.just_shifted:
+	if gearbox.just_shifted and not _horse_map():
 		sfx.play("shift", 0.3, randf_range(0.95, 1.05))
 	engine.update(dt, gearbox.rpm, gearbox.engine_load, absf(car.speed) / max_speed)
 
@@ -524,6 +566,11 @@ func _process(delta: float) -> void:
 	maths.update(dt, car)
 	delivery.update(dt, car)
 	sea_fun.update(dt, car)
+	if wetland_fun != null:
+		wetland_fun.update(dt, car)
+		if car.cleared_low and car.hop < 0.05:
+			car.cleared_low = false
+			_on_fun("hurdle", _cp3(), null)
 	_update_guide(dt)
 	_watch_speed(delta)
 	visual.update_visual(car, dt)
@@ -559,7 +606,7 @@ func _seed_used() -> int:
 	return 7 if settings.map in ["safari", "jungle", "race"] else settings.map_seed
 
 func _my_look() -> Dictionary:
-	return {"car": settings.car_id, "colour": settings.colour, "boat": settings.boat_id, "police": _police_on(), "kart": settings.kart_animal}
+	return {"car": settings.car_id, "colour": settings.colour, "boat": settings.boat_id, "horse": settings.horse_id, "police": _police_on(), "kart": settings.kart_animal}
 
 func _hook_net() -> void:
 	net = get_node_or_null("/root/Net")
@@ -678,6 +725,8 @@ func _build_friend(f: Dictionary, look: Dictionary) -> void:
 	var entry := GameData.car_by_id(str(look.get("car", "sedan")))
 	if world.map_id == "sea":
 		entry = GameData.boat_by_id(str(look.get("boat", "jetski")))
+	if world.map_id == "wetland":
+		entry = GameData.horse_by_id(str(look.get("horse", "chestnut")))
 	if world.map_id == "race":
 		var animal := str(look.get("kart", "dog"))
 		entry = {"kart": animal, "kart_colour": KartModel.KART_COLOURS[KartModel.animal_index(animal)], "number": 5}
@@ -1075,10 +1124,26 @@ func _update_guide(dt: float) -> void:
 const SPECIAL_HORNS := {"fire": "siren_fire", "ambulance": "siren_amb", "icecream": "icecream_chime",
 	"tractor": "tractor_horn", "garbage": "air_horn", "monster": "air_horn", "pickup": "horn_beep"}
 
+func _horse_map() -> bool:
+	return world.map_id == "wetland"
+
+## The jump button (or key): the horse leaps over fences, logs and hurdles.
+func _on_jump() -> void:
+	if _paused or not _horse_map():
+		return
+	if car.jump():
+		sfx.play("whoosh", 0.5, randf_range(1.25, 1.45), 0.2)
+
+func _on_hoof(strength: float) -> void:
+	sfx.play("hoof%d" % (1 + randi() % 3), 0.35 + 0.55 * strength, randf_range(0.92, 1.08))
+
 func _on_horn() -> void:
 	var kind := "horn_beep"
-	var own: String = SPECIAL_HORNS.get(settings.car_id, "") if world.map_id != "sea" and world.map_id != "race" else ""
-	if _police_on():
+	var own: String = SPECIAL_HORNS.get(settings.car_id, "") if world.map_id != "sea" and world.map_id != "race" and world.map_id != "wetland" else ""
+	if _horse_map():
+		kind = "horse"
+		sfx.play("horse", 0.9, randf_range(0.95, 1.08))
+	elif _police_on():
 		sfx.play("horn_beep")
 	elif own != "":
 		# fire truck, ambulance, ice cream van, tractor and trucks sound like the real thing
@@ -1109,6 +1174,17 @@ func _on_fun(kind: String, pos: Vector3, data: Variant) -> void:
 			hud.message_time = 3.5
 			sfx.play("victory")
 			effects.confetti(pos, 150)
+		"hurdle":
+			sfx.play("ding", 0.7, 1.2)
+			sfx.play("horse", 0.45, randf_range(1.0, 1.15), 1.5)
+			effects.sparkle(pos)
+			hud.message = "Great jump!"
+			hud.message_time = 1.4
+		"frog":
+			sfx.play("plop", 0.55, randf_range(1.2, 1.6), 0.15)
+		"pond":
+			sfx.play("splash", 0.35, randf_range(1.1, 1.4), 0.25)
+			effects.splash(pos, Color(0.7, 0.85, 0.85))
 		"boost":
 			sfx.play("boost", 0.8, 1.0, 0.5)
 			sfx.play("whoosh", 0.6)
@@ -1294,7 +1370,7 @@ func _on_water_ride(kind: String) -> void:
 
 ## Delivery jobs are a town game mode, like police chase.
 func _apply_delivery() -> void:
-	var on := settings.delivery_mode and not world.is_run() and world.map_id != "sea" and delivery.can_play()
+	var on := settings.delivery_mode and not world.is_run() and world.map_id != "sea" and world.map_id != "wetland" and delivery.can_play()
 	if on and not delivery.active:
 		delivery.start()
 	elif not on and delivery.active:
@@ -1547,7 +1623,7 @@ func _on_setting_changed(what: String) -> void:
 			_update_camera(1.0, true)
 			sfx.play("click", 0.5)
 		"fuel":
-			fuel.enabled = settings.fuel_on and not car.water
+			fuel.enabled = settings.fuel_on and not car.water and not _horse_map()
 			fuel.level = 1.0
 			sfx.play("click", 0.5)
 		"delivery":

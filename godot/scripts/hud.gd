@@ -10,6 +10,7 @@ signal horn_pressed
 signal siren_pressed
 signal lights_toggled
 signal boost_pressed
+signal jump_pressed
 
 const DEAD_ZONE := 0.18
 const BG := Color(0, 0, 0, 0.28)
@@ -65,6 +66,9 @@ var underwater := false   # race: driving through the sea tube
 var race_place := 1
 var race_count := ""        # "3", "2", "1", "GO!" during the countdown
 var boost_charge := 1.0
+## Wetland horse: a jump button where the boost button is on the race track.
+var jump := false
+var _jump_down := 0.0
 var racer_spots: Array = []  # [Vector2, Color]
 var friend_spots: Array = []  # friends playing together (Vector2)
 var _boost_down := 0.0
@@ -193,6 +197,9 @@ func _input(event: InputEvent) -> void:
 				"boost":
 					_boost_down = 0.25
 					boost_pressed.emit()
+				"jump":
+					_jump_down = 0.25
+					jump_pressed.emit()
 			get_viewport().set_input_as_handled()
 		else:
 			if _touches.get(t.index, "") == "dial":
@@ -231,6 +238,8 @@ func _hit(p: Vector2) -> String:
 		return "horn"
 	if race and p.distance_to(boost_center()) < horn_radius() * 1.15:
 		return "boost"
+	if jump and p.distance_to(boost_center()) < horn_radius() * 1.15:
+		return "jump"
 	if police and p.distance_to(siren_center()) < horn_radius() * 0.9:
 		return "siren"
 	if police and p.distance_to(lights_center()) < horn_radius() * 0.8:
@@ -294,6 +303,9 @@ func _handle_action(event: InputEvent) -> void:
 	elif event.is_action_pressed("boost") and race:
 		_boost_down = 0.25
 		boost_pressed.emit()
+	elif event.is_action_pressed("jump") and jump:
+		_jump_down = 0.25
+		jump_pressed.emit()
 	elif event.is_action_pressed("siren") and police:
 		siren_pressed.emit()
 	elif event.is_action_pressed("lights") and police:
@@ -308,6 +320,8 @@ func _process(dt: float) -> void:
 		size = vs
 	if _horn_down > 0.0:
 		_horn_down -= dt
+	if _jump_down > 0.0:
+		_jump_down -= dt
 	if _boost_down > 0.0:
 		_boost_down -= dt
 	if zone_time > 0.0:
@@ -341,6 +355,8 @@ func _draw() -> void:
 		_draw_police_buttons(s)
 	if race:
 		_draw_race(s)
+	if jump:
+		_draw_jump(s)
 	_draw_speedbar(s)
 	_draw_stars(s)
 	_draw_fuel(s)
@@ -434,6 +450,20 @@ func _draw_horn(s: float) -> void:
 		var rr := (46.0 + i * 12.0) * s
 		draw_arc(c + Vector2(8, 0) * s, rr, -0.5, 0.5, 12, Color(0.35, 0.2, 0.05, 0.7 - i * 0.2), 4 * s, true)
 
+## The horse's jump button: a round green button with an arrow that hops up.
+func _draw_jump(s: float) -> void:
+	var c := boost_center()
+	var r := horn_radius() * (0.92 if _jump_down > 0.0 else 1.0)
+	draw_circle(c + Vector2(4, 7) * s, r, Color(0, 0, 0, 0.25))
+	draw_circle(c, r, Color(0.45, 0.62, 0.42, 0.92) if _jump_down <= 0.0 else Color(0.6, 0.8, 0.5, 1.0))
+	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 0.8, 0.9), 6.0 * s, true)
+	# an arrow pointing up, with a little hop line under it
+	var col := Color.WHITE
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -42) * s, c + Vector2(-30, -6) * s, c + Vector2(-12, -6) * s,
+		c + Vector2(-12, 22) * s, c + Vector2(12, 22) * s, c + Vector2(12, -6) * s, c + Vector2(30, -6) * s]), col)
+	draw_line(c + Vector2(-26, 36) * s, c + Vector2(26, 36) * s, col, 6.0 * s, true)
+	_text(c + Vector2(-r, r + 34 * s), "JUMP", int(26 * s), col, HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(5 * s))
+
 const PLACES := ["1st", "2nd", "3rd", "4th"]
 
 func _draw_race(s: float) -> void:
@@ -509,6 +539,8 @@ func _draw_speedbar(s: float) -> void:
 		else:
 			draw_rect(seg, Color(1, 1, 1, 0.08), true)
 	# gear badge
+	if jump:
+		return   # a horse has no gears
 	var gc := Vector2(r.get_center().x, r.end.y + 50 * s)
 	var gcol := Color(1, 0.55, 0.2) if gear_label == "R" else (Color(0.3, 0.95, 1.0) if boosting else Color(0.25, 0.25, 0.32))
 	draw_circle(gc, 34 * s, gcol)
@@ -632,6 +664,19 @@ func _draw_map(s: float) -> void:
 			draw_polyline(mp, Color(0.55, 0.38, 0.22), 4 * s)
 		if not world.finish.is_empty():
 			draw_circle(to_map.call(world.finish.p), 5 * s, Color.WHITE)
+	elif world.map_id == "wetland":
+		draw_rect(r, Color("a8b27c"), true)
+		for pd in world.ponds:
+			draw_circle(to_map.call(pd.c), maxf(2.5, pd.r * sc), Color("7fa5a0"))
+		for bw in world.boardwalks:
+			var mp2 := PackedVector2Array()
+			var bpts: PackedVector2Array = bw
+			var k := 0
+			while k < bpts.size():
+				mp2.append(to_map.call(bpts[k]))
+				k += 12
+			if mp2.size() > 1:
+				draw_polyline(mp2, Color("8d7653"), 3 * s)
 	elif world.map_id == "sea":
 		draw_rect(r, Color(0.35, 0.65, 0.88), true)
 		for isl in world.islands:

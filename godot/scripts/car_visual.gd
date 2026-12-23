@@ -14,6 +14,14 @@ var paint_mats: Array = []
 var width := 2.0
 ## Boats and jet skis float: they bob, lift their nose when fast and leave a wake.
 var is_boat := false
+## The Wetland horse: legs gallop, body bounces, hooves tap (see HorseModel).
+var is_horse := false
+var horse: Dictionary = {}
+var _gait := 0.0
+var _stride_prev: Array = [0, 0, 0, 0]
+var _horse_air := 0.0
+var _breath := 0.0
+signal hoof(strength: float)
 var wake: Array = []      # CPUParticles3D: foam behind, spray at the sides
 ## Plain body materials of the newer models, recoloured directly.
 var paint_std: Array = []
@@ -76,6 +84,7 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	add_child(pivot)
 	var model_path: String = GameData.POLICE_MODEL if police else str(car.get("model", ""))
 	kart_steer = null; kart_driver = null; kart_flag = null; kart_head = null
+	is_horse = false; horse = {}
 	if car.has("kart"):
 		model = KartModel.make(str(car.kart), car.get("kart_colour", Color.RED), int(car.get("number", 1)))
 		kart_steer = model.get_meta("steering")
@@ -87,9 +96,16 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 			var n := model.find_child(nm, true, false) as Node3D
 			if n != null:
 				kart_wiggle.append([n, n.rotation, nm])
+	elif car.has("horse"):
+		model = HorseModel.make(str(car.horse))
+		is_horse = true
+		horse = {"legs": model.get_meta("legs"), "body": model.get_meta("body"), "rider": model.get_meta("rider"),
+			"head": model.get_meta("head"), "tail": model.get_meta("tail"), "ears": model.get_meta("ears"), "neck": model.get_meta("neck")}
+		_gait = 0.0
+		_stride_prev = [0, 0, 0, 0]
 	else:
 		model = load(GameData.model_path(model_path)).instantiate()
-	model.scale = Vector3.ONE if car.has("kart") else Vector3.ONE * SCALE
+	model.scale = Vector3.ONE if (car.has("kart") or car.has("horse")) else Vector3.ONE * SCALE
 	pivot.add_child(model)
 	# newer models come in metres: hide their fake shadow plane and size them to fit
 	var want_len: float = GameData.POLICE_LEN if police else float(car.get("len", 0.0))
@@ -172,15 +188,15 @@ func build(car: Dictionary, colour_index: int, police := false) -> void:
 	var bb := _model_aabb()
 	_bb = bb
 	headlights.clear(); head_lamps.clear(); neon = null; parcel = null
-	if not is_boat:
+	if not is_boat and not is_horse:
 		_add_headlights(bb)
 	length = bb.size.z
 	width = bb.size.x
-	if want_len <= 0.0 and kart_steer == null:
+	if want_len <= 0.0 and kart_steer == null and not is_horse:
 		_add_lamps(bb)   # newer models have their own lamps
 	if is_boat:
 		_add_wake(bb)
-	else:
+	elif not is_horse:
 		_add_smoke(bb)
 		_add_flames(bb)
 	if police:
@@ -539,6 +555,8 @@ func update_visual(car: CarPhysics, dt: float) -> void:
 		pivot.rotation = Vector3(0.0, 0.0, _lean * 1.5)
 	if kart_steer != null:
 		_animate_kart(car, dt)
+	if is_horse:
+		_animate_horse(car, dt)
 	if is_boat:
 		# bob on the waves, nose up as it speeds along, lean more into turns
 		var fast := clampf(absf(car.speed) / CarPhysics.MAX_SPEED, 0.0, 1.0)
@@ -678,3 +696,64 @@ func _animate_kart(car: CarPhysics, dt: float) -> void:
 				n.rotation = rest + Vector3(0.6 * fast + 0.15 * sin(_t * 14.0), 0, 0.2 * sin(_t * 11.0))
 	if kart_flag != null:
 		kart_flag.rotation.y = sin(_t * (6.0 + absf(car.speed) * 0.6)) * 0.35 + clampf(absf(car.speed) * 0.04, 0.0, 1.0)
+
+
+# ------------------------------------------------------------------ horse
+
+## Gallop: the four legs swing one after the other, the body bounces, the head
+## nods, the tail streams behind. In the air the legs tuck up and reach out.
+## Each hoof that lands sends out a "hoof" signal for the clip-clop sound.
+func _animate_horse(car: CarPhysics, dt: float) -> void:
+	var sp := absf(car.speed)
+	var move := clampf(sp / 6.0, 0.0, 1.0)            # 0 standing, 1 trotting or faster
+	var fast := clampf((sp - 6.0) / 12.0, 0.0, 1.0)   # 0 trot, 1 full gallop
+	var freq := 0.0 if sp < 0.3 else 1.1 + 0.11 * sp
+	_gait = fmod(_gait + dt * freq, 1000.0)
+	var air := clampf((car.hop - 0.1) / 0.5, 0.0, 1.0)
+	_horse_air += (air - _horse_air) * minf(1.0, dt * 14.0)
+	var rising := car.hop_vel > 0.0
+	var swing := (0.35 + 0.45 * fast) * move
+	var legs: Array = horse.legs
+	for i in legs.size():
+		var l: Dictionary = legs[i]
+		var ph: float = (_gait + float(l.phase)) * TAU
+		var hip := l.hip as Node3D
+		var knee := l.knee as Node3D
+		var s := sin(ph)
+		# forward is negative rotation about x; the knee folds while the leg comes forward
+		var hip_a := -s * swing
+		var fold := clampf(-cos(ph) * 0.5 + 0.35, 0.0, 1.0)
+		var knee_a := fold * (0.5 + 0.9 * fast) * move if bool(l.front) else -fold * (0.3 + 0.6 * fast) * move
+		# jumping: front legs tuck and reach forward, back legs trail behind
+		var jump_hip := -1.05 if bool(l.front) else 0.55
+		var jump_knee := 1.5 if bool(l.front) else -1.2
+		hip.rotation.x = lerpf(hip_a, jump_hip, _horse_air)
+		knee.rotation.x = lerpf(knee_a, jump_knee, _horse_air)
+		# a hoof lands each time its leg passes the front of the swing
+		var beat := int(floor(_gait + float(l.phase) + 0.25))
+		if beat != _stride_prev[i]:
+			_stride_prev[i] = beat
+			if _horse_air < 0.2 and move > 0.2:
+				hoof.emit(clampf(0.35 + 0.65 * move, 0.0, 1.0))
+	_breath += dt
+	var body: Node3D = horse.body
+	var bounce := (0.5 - 0.5 * cos(_gait * TAU * 2.0)) * (0.05 + 0.1 * fast) * move
+	body.position.y = 1.25 + bounce + 0.012 * sin(_breath * 2.0) * (1.0 - move)
+	var rock := sin(_gait * TAU) * 0.05 * move * (1.0 - _horse_air)
+	var tilt := -0.28 * _horse_air if rising else 0.22 * _horse_air
+	body.rotation.x = rock + tilt - 0.04 * fast
+	# the rider rises and falls a little after the horse, and leans into turns
+	var rider: Node3D = horse.rider
+	rider.position.y = 0.6 + 0.05 * sin(_gait * TAU * 2.0 - 0.9) * move
+	rider.rotation = Vector3(0.1 * fast + (-0.15 if rising else 0.05) * _horse_air, 0.0, -clampf(car.smooth_steer, -1.0, 1.0) * 0.12 * move)
+	var head: Node3D = horse.head
+	head.rotation.x = 0.28 - 0.22 * fast + 0.12 * sin(_gait * TAU * 2.0 + 0.5) * move - 0.2 * _horse_air
+	var neck: Node3D = horse.neck
+	neck.rotation.x = -0.08 * fast + 0.04 * sin(_gait * TAU * 2.0) * move
+	var tail: Node3D = horse.tail
+	tail.rotation = Vector3(-0.15 - 0.55 * fast - 0.3 * _horse_air, 0.0, 0.18 * sin(_t * (2.0 + 6.0 * fast)))
+	var ears: Array = horse.ears
+	for i in ears.size():
+		(ears[i] as Node3D).rotation.x = -0.25 * fast + 0.06 * sin(_t * 3.0 + i * 2.0)
+	# the whole horse leans into a turn a bit more than a car
+	pivot.rotation = Vector3(pivot.rotation.x, 0.0, _lean * 1.6)

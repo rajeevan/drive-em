@@ -35,6 +35,7 @@ static func setup() -> void:
 		_axis(JOY_AXIS_TRIGGER_LEFT, 1.0), _axis(JOY_AXIS_LEFT_Y, 1.0)])
 	_action("horn", [_key(KEY_H), _btn(JOY_BUTTON_X)])
 	_action("boost", [_key(KEY_B), _key(KEY_SHIFT), _btn(JOY_BUTTON_Y)])
+	_action("jump", [_key(KEY_J), _btn(JOY_BUTTON_Y)])
 	_action("siren", [_key(KEY_E), _btn(JOY_BUTTON_RIGHT_SHOULDER)])
 	_action("lights", [_key(KEY_L), _btn(JOY_BUTTON_LEFT_SHOULDER)])
 	_action("pause", [_key(KEY_ESCAPE), _key(KEY_P), _btn(JOY_BUTTON_START)])

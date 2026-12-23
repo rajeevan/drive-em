@@ -12,10 +12,17 @@ const CARDS := [
 	["jungle", "Jungle Run", "Splash through the jungle", Color("2f8a45")],
 	["sea", "Open Sea", "Jet ski or speed boat!", Color("1f78c8")],
 	["race", "Race Track", "Animal karts, 4 tracks!", Color("ff7a1a")],
+	["wetland", "Wetland", "Ride a horse and jump!", Color("8a9a5a")],
 ]
 const BOAT_CARDS := [
 	["jetski", "Jet ski", "Small, quick and splashy", Color("3a86ff")],
 	["boat", "Speed boat", "Big, fast and fun", Color("2a9d8f")],
+]
+
+const HORSE_CARDS := [
+	["chestnut", "Chestnut", "Warm and brave", Color("9a6038")],
+	["grey", "Dapple grey", "Gentle and quick", Color("7e8c90")],
+	["palomino", "Palomino", "Golden and bouncy", Color("c79a4d")],
 ]
 
 const TRACK_CARDS := [
@@ -27,6 +34,8 @@ const TRACK_CARDS := [
 
 ## Set when the Open Sea was picked: which boat to ride.
 var boat := ""
+## Set when the Wetland was picked: which horse to ride.
+var horse := ""
 ## Set when the Race Track was picked: which track and which animal drives.
 var race_track := ""
 var kart := ""
@@ -47,6 +56,7 @@ func _process(_d: float) -> void:
 
 func _build(mode := "") -> void:
 	var choose_boat := mode == "boat"
+	var choose_horse := mode == "horse"
 	for c in get_children():
 		c.queue_free()
 	var bg := ColorRect.new()
@@ -59,7 +69,7 @@ func _build(mode := "") -> void:
 	box.add_theme_constant_override("separation", 22)
 	add_child(box)
 	var title := Label.new()
-	title.text = {"boat": "Jet ski or speed boat?", "track": "Which race track?", "driver": "Who's driving?"}.get(mode, "Where shall we drive?")
+	title.text = {"boat": "Jet ski or speed boat?", "horse": "Which horse?", "track": "Which race track?", "driver": "Who's driving?"}.get(mode, "Where shall we drive?")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color.WHITE)
@@ -77,6 +87,8 @@ func _build(mode := "") -> void:
 	var cur := {"track": current_track, "driver": current_kart}.get(mode, current) as String
 	if choose_boat:
 		cards = BOAT_CARDS
+	elif choose_horse:
+		cards = HORSE_CARDS
 	elif mode == "track":
 		cards = TRACK_CARDS
 	elif mode == "driver":
@@ -113,11 +125,13 @@ func _build(mode := "") -> void:
 		b.add_child(inner)
 		var pic := TextureRect.new()
 		var path := "res://assets/previews/%s.png" % c[0]
+		if choose_horse:
+			path = "res://assets/previews/horse_%s.png" % c[0]
 		if mode == "track":
 			path = "res://assets/previews/race_%s.png" % c[0]
 		elif mode == "driver":
 			path = "res://assets/previews/kart_%s.png" % c[0]
-		if choose_boat:
+		if choose_boat or choose_horse:
 			b.custom_minimum_size = Vector2(380, 330)
 		if ResourceLoader.exists(path):
 			pic.texture = load(path)
@@ -143,7 +157,9 @@ func _build(mode := "") -> void:
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			inner.add_child(l)
 		var id: String = c[0]
-		if choose_boat:
+		if choose_horse:
+			b.pressed.connect(func(): horse = id; picked.emit("wetland"))
+		elif choose_boat:
 			b.pressed.connect(func(): boat = id; picked.emit("sea"))
 		elif mode == "track":
 			b.pressed.connect(func(): race_track = id; _build.call_deferred("driver"))
@@ -151,6 +167,8 @@ func _build(mode := "") -> void:
 			b.pressed.connect(func(): kart = id; picked.emit("race"))
 		elif id == "sea":
 			b.pressed.connect(func(): _build.call_deferred("boat"))
+		elif id == "wetland":
+			b.pressed.connect(func(): _build.call_deferred("horse"))
 		elif id == "race":
 			b.pressed.connect(func(): _build.call_deferred("track"))
 		else:

@@ -41,6 +41,12 @@ var depot := {}              # {p, dir}: where delivery jobs start (town only)
 var fuel_stations: Array = []  # {p: Vector2, dir: Vector2 (along the road)}
 var water_areas: Array = []  # Rect2 or {c, r}
 var islands: Array = []      # Open Sea: {c, r}
+## Wetland: shallow ponds {c, r, a, b}, boardwalk paths, frog and firefly spots, scattered trees
+var ponds: Array = []
+var boardwalks: Array = []   # PackedVector2Array each
+var frog_spots: Array = []
+var firefly_spots: Array = []
+var trees_seen: Array = []
 var gate_trails: Array = []  # Open Sea: each an Array of {p, dir} gates to ride through in order
 var hills: Array = []        # road hills, in grid space: {r, v, a, b, n, h}
 var potholes: Array = []     # Vector2 (bent)
@@ -98,8 +104,8 @@ var _aabb_cache := {}
 ## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
 ## and how far you can see (set before generate()).
 var quality := 1
-const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea", "race"]
-const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea", "race": "Race Track"}
+const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea", "race", "wetland"]
+const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea", "race": "Race Track", "wetland": "Wetland"}
 var _parts_cache := {}
 var _scene_cache := {}
 
@@ -113,6 +119,11 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 		return
 	if map_id == "sea":
 		SeaWorld.new().build(self)
+		_finish()
+		return
+	if map_id == "wetland":
+		run_zone = GameData.Zone.FARM
+		WetlandWorld.new().build(self)
 		_finish()
 		return
 	if map_id == "race":
@@ -265,8 +276,8 @@ func box(x0: float, z0: float, x1: float, z1: float, tag := "") -> Collider:
 	return add_collider(Collider.box(x0, z0, x1, z1, tag))
 
 func on_road(x: float, z: float, margin := 0.0) -> bool:
-	if map_id == "sea":
-		return true   # the whole sea is for riding on
+	if map_id == "sea" or map_id == "wetland":
+		return true   # the whole sea (or marsh) is for riding on
 	if _warp_ready:
 		var q := unwarp(Vector2(x, z))
 		x = q.x
@@ -280,6 +291,17 @@ func on_road(x: float, z: float, margin := 0.0) -> bool:
 		if absf(z - r) < h and x > lo and x < hi:
 			return true
 	return false
+
+## Which pond (index) is under (x, z), widened by r; -1 if none.
+func pond_at(x: float, z: float, r := 0.0) -> int:
+	for i in ponds.size():
+		var pd: Dictionary = ponds[i]
+		var d := Vector2(x, z) - (pd.c as Vector2)
+		var a := atan2(d.y, d.x)
+		var rr: float = pd.r * (1.0 + 0.16 * sin(3.0 * a + pd.a) + 0.09 * sin(5.0 * a + pd.b))
+		if d.length() < rr * 1.16 + r:
+			return i
+	return -1
 
 func _blocked_raw(x: float, z: float, r: float) -> bool:
 	for c in colliders:
@@ -1095,7 +1117,7 @@ func random_star_spot(avoid: Array) -> Vector2:
 			if not _near_any(p, avoid, 25.0) and not blocked(p.x, p.y, 2.0):
 				return p
 		return paths[0][0]
-	if map_id == "sea":
+	if map_id == "sea" or map_id == "wetland":
 		for _i in 400:
 			var p := Vector2(range_f(-HALF + 15, HALF - 15), range_f(-HALF + 15, HALF - 15))
 			if p.length() < 15.0 or blocked(p.x, p.y, 3.0) or _near_any(p, avoid, 30.0):
@@ -1381,6 +1403,7 @@ func zone_at(x: float, z: float) -> int:
 			var q := unwarp(Vector2(x, z)) if _warp_ready else Vector2(x, z)
 			return GameData.zone_at(q.x, q.y)
 		"seaside", "sea": return GameData.Zone.BEACH
+		"wetland": return GameData.Zone.FARM
 		"dunes": return GameData.Zone.SAFARI
 	return run_zone
 

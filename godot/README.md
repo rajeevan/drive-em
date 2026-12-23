@@ -12,6 +12,7 @@ Run these from the top folder of the repository, after importing the project onc
 | Command | What it checks |
 |---|---|
 | `godot --headless --path godot --script tests/run_tests.gd` | Maps, car physics, gearbox, every car loads |
+| `godot --headless --fixed-fps 60 --path godot --script tests/wetland_test.gd` | Wetland map is built; a hurdle stops the horse, a jump clears it |
 | `godot --headless --path godot --script tests/race_test.gd` | All race tracks can be finished (`TRACK=moon` for just one) |
 | `MAP=safari godot --headless --fixed-fps 60 --path godot --script tests/run_map_test.gd` | An autopilot drives a lap (`safari` or `jungle`) |
 | `godot --headless --fixed-fps 60 --path godot --script tests/point_drive_test.gd` | The car goes where the finger points |
@@ -42,6 +43,8 @@ All in `scripts/`:
 | `world.gd` | Generates the open maps: roads, hills, buildings, trees, collisions |
 | `run_track.gd` | Safari Run and Jungle Run |
 | `sea_world.gd`, `sea_fun.gd` | Open Sea and its gate trails |
+| `wetland_world.gd`, `wetland_fun.gd` | Wetland: boardwalks, ponds, cottages, reeds, hurdles; frogs, fireflies and splashes |
+| `horse_model.gd` | The horse and rider (built from simple shapes, three coats). `CarVisual._animate_horse` gallops the legs |
 | `race_track.gd`, `race_game.gd`, `race_results.gd` | Race tracks, racing and the results card |
 | `kart_model.gd`, `animal_driver.gd` | Go-karts and their animal drivers |
 | `theme_park.gd`, `water_park.gd` | Rollercoaster and water slide rides |
