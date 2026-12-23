@@ -1,7 +1,7 @@
 class_name SettingsPanel
 extends Control
 ## The settings menu behind the gear icon. It opens on a home screen of big
-## picture tiles (My car, Garage, Game, World, Maths, Controls, Camera, Sound,
+## picture tiles (My car, Garage, Game, World, Controls, Camera, Sound,
 ## Grown-ups); a tile opens a short page with just that topic and a big Back
 ## button. "Adjust zoom" on the Camera page hides the menu and shows only the game with a
 ## tall zoom bar on the right and a big OK button that returns to the menu.
@@ -21,11 +21,11 @@ var _dim: ColorRect
 var _scroll: ScrollContainer
 ## The tab that was open last time (kept while the game runs).
 static var last_tab := "Home"
-const TABS := ["Home", "My car", "Garage", "Game", "World", "Maths", "Controls", "Camera", "Sound", "Grown-ups"]
+const TABS := ["Home", "My car", "Garage", "Game", "World", "Controls", "Camera", "Sound", "Grown-ups"]
 ## Home screen tiles: page name, picture, colour.
 const TILES := [
 	["My car", "🚗", "d9534f"], ["Garage", "🔧", "e0a31e"], ["Game", "🏁", "e08a1e"],
-	["World", "🌍", "2e9cca"], ["Maths", "🔢", "8e5bb5"], ["Controls", "🎮", "4f9d69"],
+	["World", "🌍", "2e9cca"], ["Controls", "🎮", "4f9d69"],
 	["Camera", "🎥", "5b7fbf"], ["Sound", "🔊", "c0568a"], ["Grown-ups", "🔒", "6b7280"]]
 var _back: Button
 var _title: Label
@@ -399,41 +399,6 @@ func _build() -> void:
 	_toggle(fu, "Fuel on (fill up at stations)", func(): return settings.fuel_on, func(): settings.fuel_on = true; _emit("fuel"))
 	_toggle(fu, "Fuel off (never runs out)", func(): return not settings.fuel_on, func(): settings.fuel_on = false; _emit("fuel"))
 
-	_page("Maths")
-	_section("Maths game")
-	var mg := _row()
-	_toggle(mg, "Collect stars", func(): return not settings.maths_on, func(): settings.maths_on = false; _emit("maths"))
-	_toggle(mg, "Maths: drive to the answer", func(): return settings.maths_on, func(): settings.maths_on = true; _emit("maths"))
-	var ops := _row()
-	_toggle(ops, "Add  +", func(): return settings.maths_add, func(): _flip_op("maths_add"))
-	_toggle(ops, "Take away  -", func(): return settings.maths_sub, func(): _flip_op("maths_sub"))
-	_toggle(ops, "Times  ×", func(): return settings.maths_mul, func(): _flip_op("maths_mul"))
-	_stepper("Smallest number (+ and -)", func(): return settings.maths_min, func(v):
-		settings.maths_min = clampi(v, 0, settings.maths_max))
-	_stepper("Biggest number (+ and -)", func(): return settings.maths_max, func(v):
-		settings.maths_max = clampi(v, maxi(1, settings.maths_min), 100))
-	var tl := Label.new()
-	tl.text = "Times tables"
-	tl.add_theme_font_size_override("font_size", 26)
-	_box.add_child(tl)
-	var tt := _row()
-	for n in range(1, 11):
-		var b := Button.new()
-		b.text = str(n)
-		b.custom_minimum_size = Vector2(84, 70)
-		b.pressed.connect(func():
-			var t: Array = settings.maths_tables.duplicate()
-			if t.has(n):
-				if t.size() > 1:
-					t.erase(n)
-			else:
-				t.append(n)
-				t.sort()
-			settings.maths_tables = t
-			_emit("maths_opts"))
-		tt.add_child(b)
-		_toggles.append([b, func(): return settings.maths_tables.has(n)])
-
 	_page("My car")
 	_section("Car engine sound")
 	var eng := _row()
@@ -461,7 +426,10 @@ func _build() -> void:
 	zrow.add_child(zb)
 
 	_page("Controls")
-	_section("Controls")
+	_section("Touch controls")
+	var tc := _row()
+	_toggle(tc, "Touch buttons on", func(): return settings.touch_controls, func(): settings.touch_controls = true; _emit("dial"))
+	_toggle(tc, "Touch buttons off (keyboard / gamepad)", func(): return not settings.touch_controls, func(): settings.touch_controls = false; _emit("dial"))
 	var kind := _row()
 	_toggle(kind, "Steering dial", func(): return not settings.gamepad, func(): settings.gamepad = false; _emit("dial"))
 	_toggle(kind, "Gamepad buttons", func(): return settings.gamepad, func(): settings.gamepad = true; _emit("dial"))
@@ -549,49 +517,6 @@ func _on_garage(item: Dictionary) -> void:
 	on2.append(id)
 	settings.garage_on = on2
 	_emit("garage")
-var _steppers: Array = []
-
-## Turn a maths operation on or off (at least one always stays on).
-func _flip_op(key: String) -> void:
-	var on: bool = settings.get(key)
-	var count := int(settings.maths_add) + int(settings.maths_sub) + int(settings.maths_mul)
-	if on and count <= 1:
-		changed.emit("locked")
-		return
-	settings.set(key, not on)
-	_emit("maths_opts")
-
-## A "-  value  +" row for a whole number.
-func _stepper(label: String, getter: Callable, setter: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	var l := Label.new()
-	l.text = label
-	l.custom_minimum_size = Vector2(380, 0)
-	row.add_child(l)
-	var minus := Button.new()
-	minus.text = "-"
-	minus.custom_minimum_size = Vector2(80, 70)
-	row.add_child(minus)
-	var val := Label.new()
-	val.custom_minimum_size = Vector2(90, 0)
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	val.add_theme_font_size_override("font_size", 34)
-	row.add_child(val)
-	var plus := Button.new()
-	plus.text = "+"
-	plus.custom_minimum_size = Vector2(80, 70)
-	row.add_child(plus)
-	var step := func(dir: int):
-		var v: int = getter.call()
-		var by := 5 if (v >= 20 and dir > 0) or (v > 20 and dir < 0) else 1
-		setter.call(v + dir * by)
-		_emit("maths_opts")
-	minus.pressed.connect(step.bind(-1))
-	plus.pressed.connect(step.bind(1))
-	_box.add_child(row)
-	_steppers.append([val, getter])
-
 func _toggle(parent: Control, text: String, is_on: Callable, on_press: Callable) -> void:
 	var b := Button.new()
 	b.text = text
@@ -670,8 +595,6 @@ func refresh() -> void:
 			b.text = "%s\n%s" % [it.label, "fitted" if on else "tap to fit"]
 		b.add_theme_stylebox_override("normal", _box_style(Color("ffd60a") if on else (Color("e9f1ff") if owned else Color("f4e4ff"))))
 		b.modulate = Color.WHITE if owned or settings.coins() >= int(it.cost) else Color(1, 1, 1, 0.55)
-	for st in _steppers:
-		(st[0] as Label).text = str(st[1].call())
 	for t in _toggles:
 		var b: Button = t[0]
 		var on: bool = t[1].call()

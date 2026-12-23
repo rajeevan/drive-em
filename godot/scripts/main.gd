@@ -10,7 +10,6 @@ const LOOK_AHEAD := 9.0
 const RUN_SPEED := 1.3
 var guide: GuideArrow
 var fuel: Fuel
-var maths: MathsGame
 var sky: SkyWeather
 var delivery: Delivery
 var park: ThemePark
@@ -116,10 +115,6 @@ func _ready() -> void:
 	fuel.setup(world)
 	fuel.enabled = settings.fuel_on
 	fuel.event.connect(_on_fuel)
-	maths = MathsGame.new()
-	add_child(maths)
-	maths.setup(world, settings)
-	maths.event.connect(_on_fun)
 	delivery = Delivery.new()
 	add_child(delivery)
 	delivery.setup(world)
@@ -234,7 +229,6 @@ func _ready() -> void:
 	_switch_zone_audio(world.zone_at(car.x, car.z))
 	hud.zone_name = world.title if world.map_id != "town" else GameData.ZONE_LABELS[GameData.Zone.TOWN]
 	hud.zone_time = 0.0 if race != null else 3.0
-	_apply_maths()
 	_apply_delivery()
 	_make_thumbnails.call_deferred()
 	if not skip_picker and not no_picker:
@@ -578,7 +572,6 @@ func _process(delta: float) -> void:
 
 	_update_camera(dt)
 	extras.update(dt, car)
-	maths.update(dt, car)
 	delivery.update(dt, car)
 	sea_fun.update(dt, car)
 	if wetland_fun != null:
@@ -604,11 +597,6 @@ func _process(delta: float) -> void:
 	hud.fuel_filling = fuel.filling
 	hud.gate_spots = sea_fun.gate_spots()
 	hud.fuel_spots = world.fuel_stations.map(func(st): return st.p) if fuel.enabled else []
-	hud.maths_text = maths.text if maths.active else ""
-	hud.maths_number = maths.number
-	hud.maths_score = maths.first_try
-	hud.answer_spots = maths.positions() if maths.active else []
-	hud.answer_hint = maths.answer_pos() if maths.active and maths.hint else null
 
 	_save_timer -= dt
 	if _save_timer < 0.0:
@@ -1105,9 +1093,6 @@ func _update_guide(dt: float) -> void:
 		# low on fuel beats everything: show the way to the nearest station
 		target = world.nearest_fuel(cp).p
 		urgent = true
-	elif maths.active and maths.hint:
-		target = maths.answer_pos()
-		urgent = true
 	elif delivery.active and delivery.target() != null:
 		target = delivery.target()
 		urgent = true
@@ -1119,8 +1104,6 @@ func _update_guide(dt: float) -> void:
 		var fwd := Vector2(sin(car.heading), cos(car.heading))
 		if (rp - cp).dot(fwd) > 0.0:
 			target = rp
-	elif settings.rider_view and maths.active:
-		target = maths.nearest_pos(cp)
 	elif world.map_id == "sea" and sea_fun.next_gate_near(cp) != null:
 		target = sea_fun.next_gate_near(cp)
 	elif settings.rider_view:
@@ -1414,14 +1397,6 @@ func _on_fuel(kind: String) -> void:
 			sfx.play("powerup", 0.7)
 			effects.sparkle(_cp3())
 
-## Maths mode on: hide the stars and start a round. Off: stars come back.
-func _apply_maths() -> void:
-	extras.set_stars_on(not settings.maths_on)
-	if settings.maths_on and race == null:
-		maths.start(Vector2(car.x, car.z))
-	else:
-		maths.stop()
-
 func _animal_sound(kind: String) -> void:
 	match kind:
 		"chick": sfx.play("cluck", 0.8, 1.0, 0.3)
@@ -1655,14 +1630,6 @@ func _on_setting_changed(what: String) -> void:
 		"garage":
 			_build_car()
 			sfx.play("coin", 0.7)
-		"maths":
-			_apply_maths()
-			sfx.play("click", 0.5)
-		"maths_opts":
-			# new choices: start a fresh round with them
-			if maths.active:
-				maths.start(Vector2(car.x, car.z))
-			sfx.play("click", 0.5)
 		"dial", "unlock":
 			sfx.play("click", 0.5)
 		"zoom":
