@@ -52,7 +52,7 @@ All in `scripts/`:
 | `car_physics.gd`, `gearbox.gd`, `collider.gd` | Driving, gears and bumping |
 | `car_visual.gd`, `effects.gd`, `flat_art.gd` | Car models, lamps, smoke, confetti and drawn textures |
 | `extras.gd` | Stars, boosters, balloons, animals, car wash, police chase |
-| `delivery.gd`, `fuel.gd`, `maths_game.gd`, `guide_arrow.gd` | Delivery jobs, fuel, maths game, arrow |
+| `delivery.gd`, `fuel.gd`, `guide_arrow.gd` | Delivery jobs, fuel, arrow |
 | `sky_weather.gd` | Day, night, rain and snow |
 | `engine_audio.gd`, `sfx.gd` | Engine recordings blended by revs; sound effects |
 | `hud.gd`, `map_picker.gd`, `settings_panel.gd` | Touch controls, map cards and settings |

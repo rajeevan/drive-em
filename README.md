@@ -75,8 +75,6 @@ Dunes, the Open Sea or the Wetland.
   a car again.
 - **Police chase:** drive the police car, with lights and siren, and catch the cheeky red car.
 - **Delivery jobs:** in Toy Town, pick up a parcel at the shop and follow the arrow to the house.
-- **Maths game:** drive to the right answer instead of collecting stars. You choose adding, taking
-  away or times tables, and how big the numbers get.
 - **Fuel:** fill up by driving through a fuel station. An empty car still crawls along, and fuel
   can be switched off.
 - **Weather and time of day:** sun, rain, snow, day and night.
@@ -123,7 +121,7 @@ There is no .deb or .rpm. Say so if you want one.
 | Siren and lights (police car) | E and L | Right and left bumper |
 | Pause menu (settings, change map, exit) | Esc or P | Start |
 
-The mouse works like a finger on the touch screen, so the on-screen dial and buttons also work.
+The on-screen dial and buttons are hidden on a desktop computer (they show on phones and tablets). Turn them on or off in Settings > Controls; with them on, the mouse works like a finger.
 The menus are used with the mouse. The mapping is made in `godot/scripts/controls.gd`.
 
 ## Run it on a computer
