@@ -51,6 +51,7 @@ func _init():
 		["wride2", "wpark", 0.0, Vector2(0, 0.0), 560],
 		["wride3", "wpark", 0.0, Vector2(0, 0.0), 760],
 		["wride4", "wpark", 0.0, Vector2(0, 0.0), 900],
+		["settings_home", null, 0.0, Vector2(0, 0), 20],
 		["settings_view", null, 0.0, Vector2(0, 0), 20],
 		["zoom_screen", null, 0.0, Vector2(0, 0), 20],
 		["gamepad", null, 0.0, Vector2(0, 0), 20],
@@ -380,11 +381,13 @@ func _process(_d):
 			main._set_police(true)
 			main.visual.lights_on = true
 		if p[0] == "settings_view":
-			SettingsPanel.last_tab = "View"
+			main._open_settings()
+			main.panel._show_tab("Camera")
+		if p[0] == "settings_home":
 			main._open_settings()
 		if p[0] == "zoom_screen":
-			SettingsPanel.last_tab = "View"
 			main._open_settings()
+			main.panel._show_tab("Camera")
 			main.panel.begin_zoom()
 		main.settings.gamepad = p[0] == "gamepad"
 		if p[0] == "pause":
@@ -403,11 +406,11 @@ func _process(_d):
 				main.net.found["192.168.1.52"] = {"code": "1-52", "map": "Seaside", "players": 2, "seen": Time.get_ticks_msec() + 100000}
 				main.net_ui._rebuild()
 		if p[0] == "settings_sound":
-			SettingsPanel.last_tab = "Sound"
 			main._open_settings()
+			main.panel._show_tab("Sound")
 		if p[0] == "grownups":
-			SettingsPanel.last_tab = "Grown-ups"
 			main._open_settings()
+			main.panel._show_tab("Grown-ups")
 		if p[0].begins_with("parental"):
 			main.parental.path = "user://parental_shot.cfg"
 			main.parental.set_pin("1234")

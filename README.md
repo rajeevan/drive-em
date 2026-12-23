@@ -84,7 +84,7 @@ Dunes, the Open Sea or the Wetland.
 
 Two to four tablets on the same Wi-Fi can drive in the same world.
 
-1. On one tablet, open settings > **Play** > **Play together with friends** > **Host a game**.
+1. On one tablet, open settings > **Game** > **Play together with friends** > **Host a game**.
 2. On the others, open the same screen and tap the game under **Games nearby**.
 3. If it does not show up, tap **Join with a code** and type the code from the first tablet.
 

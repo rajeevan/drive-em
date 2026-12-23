@@ -1,8 +1,9 @@
 class_name SettingsPanel
 extends Control
-## The settings menu behind the gear icon, in tabs down the left side: Car,
-## Garage, Play, World, View, Sound and Grown-ups. Big buttons for small hands.
-## "Adjust zoom" on the View tab hides the menu and shows only the game with a
+## The settings menu behind the gear icon. It opens on a home screen of big
+## picture tiles (My car, Garage, Game, World, Maths, Controls, Camera, Sound,
+## Grown-ups); a tile opens a short page with just that topic and a big Back
+## button. "Adjust zoom" on the Camera page hides the menu and shows only the game with a
 ## tall zoom bar on the right and a big OK button that returns to the menu.
 
 signal changed(what: String)
@@ -19,14 +20,23 @@ var _panel: PanelContainer
 var _dim: ColorRect
 var _scroll: ScrollContainer
 ## The tab that was open last time (kept while the game runs).
-static var last_tab := "Car"
-const TABS := ["Car", "Garage", "Play", "World", "View", "Sound", "Grown-ups"]
+static var last_tab := "Home"
+const TABS := ["Home", "My car", "Garage", "Game", "World", "Maths", "Controls", "Camera", "Sound", "Grown-ups"]
+## Home screen tiles: page name, picture, colour.
+const TILES := [
+	["My car", "🚗", "d9534f"], ["Garage", "🔧", "e0a31e"], ["Game", "🏁", "e08a1e"],
+	["World", "🌍", "2e9cca"], ["Maths", "🔢", "8e5bb5"], ["Controls", "🎮", "4f9d69"],
+	["Camera", "🎥", "5b7fbf"], ["Sound", "🔊", "c0568a"], ["Grown-ups", "🔒", "6b7280"]]
+var _back: Button
+var _title: Label
+var _home_only: Array = []   # header buttons that only show on the home screen
 ## Tabs that show the game above the menu while you change things.
 const PEEK_TABS := []
 var _thumbs := {}
 
 func setup(s: GameSettings, thumbs := {}) -> void:
 	settings = s
+	last_tab = "Home"
 	_thumbs = thumbs
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -46,10 +56,21 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	panel.add_child(outer)
 	var top := HBoxContainer.new()
 	outer.add_child(top)
+	_back = Button.new()
+	_back.text = "  ◀ Back  "
+	_back.add_theme_font_size_override("font_size", 38)
+	_back.add_theme_stylebox_override("normal", _box_style(Color("3a86ff"), 18))
+	_back.add_theme_color_override("font_color", Color.WHITE)
+	_back.add_theme_color_override("font_hover_color", Color.WHITE)
+	_back.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_back.pressed.connect(func(): _show_tab("Home"); changed.emit("tab"))
+	top.add_child(_back)
 	var title := Label.new()
 	title.text = "Settings"
 	title.add_theme_font_size_override("font_size", 46)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_title = title
 	top.add_child(title)
 	var close := Button.new()
 	close.text = "  Drive!  "
@@ -67,6 +88,7 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	map_b.add_theme_stylebox_override("pressed", _box_style(Color("6cc4f5")))
 	map_b.pressed.connect(func(): changed.emit("map"))
 	top.add_child(map_b)
+	_home_only.append(map_b)
 	# a fresh random layout for the open maps (roads, houses, hills, islands all move)
 	if settings.map in ["town", "seaside", "dunes", "sea", "wetland"]:
 		var nb := Button.new()
@@ -77,6 +99,7 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 		nb.add_theme_stylebox_override("pressed", _box_style(Color("9ee080")))
 		nb.pressed.connect(func(): changed.emit("newmap"))
 		top.add_child(nb)
+		_home_only.append(nb)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(16, 0)
 	top.add_child(gap)
@@ -93,27 +116,10 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	gap2.custom_minimum_size = Vector2(12, 0)
 	top.add_child(gap2)
 	top.add_child(exit_b)
-	# tabs down the left, the chosen tab's page on the right
+	# one page at a time; the home page is a grid of big tiles
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 18)
 	outer.add_child(body)
-	var tab_scroll := ScrollContainer.new()
-	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tab_scroll.custom_minimum_size = Vector2(230, 0)
-	body.add_child(tab_scroll)
-	var tabs := VBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 10)
-	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_scroll.add_child(tabs)
-	for t in TABS:
-		var tb := Button.new()
-		tb.text = t
-		tb.custom_minimum_size = Vector2(210, 74)
-		tb.add_theme_font_size_override("font_size", 30)
-		tb.pressed.connect(func(): _show_tab(t); changed.emit("tab"))
-		tabs.add_child(tb)
-		_tab_buttons[t] = tb
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -123,13 +129,37 @@ func setup(s: GameSettings, thumbs := {}) -> void:
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(pages)
 	for t in TABS:
+		if t == "Home":
+			var grid := GridContainer.new()
+			grid.columns = 3
+			grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_theme_constant_override("h_separation", 18)
+			grid.add_theme_constant_override("v_separation", 18)
+			pages.add_child(grid)
+			_pages[t] = grid
+			for tile in TILES:
+				var tb := Button.new()
+				tb.text = "%s\n%s" % [tile[1], tile[0]]
+				tb.custom_minimum_size = Vector2(0, 170)
+				tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				tb.add_theme_font_size_override("font_size", 40)
+				var c := Color(tile[2])
+				tb.add_theme_stylebox_override("normal", _box_style(c, 28))
+				tb.add_theme_stylebox_override("hover", _box_style(c.lightened(0.12), 28))
+				tb.add_theme_stylebox_override("pressed", _box_style(c.darkened(0.12), 28))
+				for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+					tb.add_theme_color_override(k, Color.WHITE)
+				var name: String = tile[0]
+				tb.pressed.connect(func(): _show_tab(name); changed.emit("tab"))
+				grid.add_child(tb)
+			continue
 		var pg := VBoxContainer.new()
 		pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pg.add_theme_constant_override("separation", 14)
 		pages.add_child(pg)
 		_pages[t] = pg
 	_build()
-	_show_tab(last_tab if _pages.has(last_tab) else "Car")
+	_show_tab("Home")
 	refresh()
 
 ## Shows one tab. The View tab shrinks the menu to the bottom of the screen so
@@ -138,15 +168,16 @@ func _show_tab(t: String) -> void:
 	last_tab = t
 	for k in _pages:
 		(_pages[k] as Control).visible = k == t
-		var b: Button = _tab_buttons[k]
-		b.add_theme_stylebox_override("normal", _box_style(Color("3a86ff") if k == t else Color("e9f1ff")))
-		b.add_theme_color_override("font_color", Color.WHITE if k == t else Color("223"))
 	var peek := PEEK_TABS.has(t)
 	_dim.visible = not peek
 	_panel.offset_top = 30
 	_panel.anchor_top = 0.42 if peek else 0.0
 	_panel.self_modulate = Color(1, 1, 1, 0.92 if peek else 1.0)
 	_scroll.scroll_vertical = 0
+	_back.visible = t != "Home"
+	for hb in _home_only:
+		(hb as Control).visible = t == "Home"
+	_title.text = "Settings" if t == "Home" else t
 
 ## Zoom screen: the menu hides, a tall bar and a big OK button stay on the right.
 var zoom_mode := false
@@ -288,7 +319,7 @@ func _row() -> HFlowContainer:
 	return r
 
 func _build() -> void:
-	_page("Car")
+	_page("My car")
 	_section("Pick your car")
 	var cars := _row()
 	for c in GameData.CARS:
@@ -316,13 +347,14 @@ func _build() -> void:
 		cols.add_child(b)
 		_colour_buttons.append(b)
 
+	_page("World")
 	_section("On the Open Sea, ride a")
 	var boats := _row()
 	for bt in GameData.BOATS:
 		var id: String = bt.id
 		_toggle(boats, bt.label, func(): return settings.boat_id == id, func(): settings.boat_id = id; _emit("boat"))
 
-	_page("Play")
+	_page("Game")
 	_section("Play together (same Wi-Fi)")
 	var pt := _row()
 	_toggle(pt, "Play together with friends", func(): return false, func(): changed.emit("net"))
@@ -361,12 +393,13 @@ func _build() -> void:
 	for d in [["day", "Day"], ["night", "Night"], ["changes", "Day, then night"]]:
 		_toggle(dn, d[1], func(): return settings.daytime == d[0], func(): settings.daytime = d[0]; _emit("sky"))
 
-	_page("Play")
+	_page("Game")
 	_section("Fuel")
 	var fu := _row()
 	_toggle(fu, "Fuel on (fill up at stations)", func(): return settings.fuel_on, func(): settings.fuel_on = true; _emit("fuel"))
 	_toggle(fu, "Fuel off (never runs out)", func(): return not settings.fuel_on, func(): settings.fuel_on = false; _emit("fuel"))
 
+	_page("Maths")
 	_section("Maths game")
 	var mg := _row()
 	_toggle(mg, "Collect stars", func(): return not settings.maths_on, func(): settings.maths_on = false; _emit("maths"))
@@ -401,7 +434,7 @@ func _build() -> void:
 		tt.add_child(b)
 		_toggles.append([b, func(): return settings.maths_tables.has(n)])
 
-	_page("Sound")
+	_page("My car")
 	_section("Car engine sound")
 	var eng := _row()
 	for e in GameData.ENGINES:
@@ -417,7 +450,7 @@ func _build() -> void:
 	note.add_theme_color_override("font_color", Color("5b6b85"))
 	_box.add_child(note)
 
-	_page("View")
+	_page("Camera")
 	_section("Zoom")
 	var zrow := _row()
 	var zb := Button.new()
@@ -427,6 +460,7 @@ func _build() -> void:
 	zb.pressed.connect(begin_zoom)
 	zrow.add_child(zb)
 
+	_page("Controls")
 	_section("Controls")
 	var kind := _row()
 	_toggle(kind, "Steering dial", func(): return not settings.gamepad, func(): settings.gamepad = false; _emit("dial"))
@@ -452,6 +486,7 @@ func _build() -> void:
 	var side := _row()
 	_toggle(side, "Dial on the left", func(): return not settings.dial_on_right, func(): settings.dial_on_right = false; _emit("dial"))
 	_toggle(side, "Dial on the right", func(): return settings.dial_on_right, func(): settings.dial_on_right = true; _emit("dial"))
+	_page("Camera")
 	_section("Camera")
 	var view := _row()
 	_toggle(view, "Map stays still", func(): return not settings.turn_view and not settings.rider_view, func(): settings.turn_view = false; settings.rider_view = false; _emit("view"))
