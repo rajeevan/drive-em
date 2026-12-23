@@ -28,6 +28,7 @@ func _process(_d):
 	f += 1
 	var hud = main.hud
 	if f == 3:
+		main.settings.touch_controls = true
 		main.settings.gamepad = true
 		_check(hud.pad_center("left").x < hud.pad_center("right").x and hud.pad_center("right").x < size_mid(), "steer buttons on the left")
 		_check(hud.pad_center("gas").x > size_mid() and hud.pad_center("rev").x > size_mid() and hud.pad_center("gas").y < hud.pad_center("rev").y, "gas above reverse on the right")
