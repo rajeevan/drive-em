@@ -19,6 +19,7 @@ const FILES := {
 	"brake_squeak": "engine/brake.wav", "balloon_pop": "synth/balloon_pop.wav", "wheee": "synth/wheee.wav",
 	"land": "synth/land.wav", "splash": "synth/splash.wav", "heart": "synth/heart.wav", "cluck": "synth/cluck.wav",
 	"boost": "synth/boost.wav", "caught": "synth/caught.wav",
+	"ghost_pop": "synth/ghost_pop.wav", "spooky_horn": "synth/spooky_horn.wav",
 	"glug": "synth/glug.wav", "ding": "synth/ding.wav", "uhoh": "synth/uhoh.wav", "doorbell": "synth/doorbell.wav",
 }
 ## Random funny horns

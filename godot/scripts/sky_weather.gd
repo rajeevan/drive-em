@@ -38,6 +38,7 @@ var _pool_t := 0.0
 var _base := {}
 
 var space := false   # Moon / Space race: black sky, stars, no weather
+var ghost := false   # Ghost Town: always a purple, moonlit night with a little ambient glow
 
 func setup(s: GameSettings, w: World, e: Environment, l: DirectionalLight3D, v: CarVisual, q: int) -> void:
 	settings = s
@@ -47,6 +48,7 @@ func setup(s: GameSettings, w: World, e: Environment, l: DirectionalLight3D, v: 
 	visual = v
 	quality = q
 	space = w.map_id == "race" and w.race_track_id in ["moon", "space"]
+	ghost = w.map_id == "ghost"
 	if space:
 		var sky_sh := ShaderMaterial.new()
 		sky_sh.shader = load("res://shaders/space_sky.gdshader")
@@ -72,7 +74,7 @@ func setup(s: GameSettings, w: World, e: Environment, l: DirectionalLight3D, v: 
 	weather_now = _wanted_weather()
 	rain = 1.0 if weather_now == "rain" else 0.0
 	snow = 1.0 if weather_now == "snow" else 0.0
-	night = 1.0 if settings.daytime == "night" else 0.0
+	night = 1.0 if (settings.daytime == "night" or ghost) else 0.0
 	_apply(0.0)
 
 func _quad_mat(tex: Texture2D, col: Color, fixed_y: bool) -> StandardMaterial3D:
@@ -204,7 +206,7 @@ func settings_changed() -> void:
 func update(dt: float, car_pos: Vector3, car_vel: Vector3) -> void:
 	# time of day
 	var want_night := 0.0
-	match settings.daytime:
+	match "night" if ghost else settings.daytime:
 		"night":
 			want_night = 1.0
 		"changes":
@@ -260,6 +262,9 @@ func update(dt: float, car_pos: Vector3, car_vel: Vector3) -> void:
 func _apply(_dt: float) -> void:
 	var gloom := clampf(rain * 0.35 + snow * 0.1, 0.0, 0.5)
 	var nk := night
+	if ghost:
+		_apply_ghost(gloom)
+		return
 	sun.light_energy = lerpf(_base.sun * (1.0 - gloom), 0.16, nk)
 	sun.light_color = (_base.sun_col as Color).lerp(Color(0.6, 0.7, 1.0), nk)
 	sun.shadow_opacity = lerpf(0.7, 0.3, maxf(nk, gloom))
@@ -277,6 +282,28 @@ func _apply(_dt: float) -> void:
 	if _lamp_mat != null:
 		_lamp_mat.emission_energy_multiplier = 4.0 * nk
 	visual.set_night(clampf(nk * 1.3 + gloom * 0.6, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set("wet", rain)
+	RenderingServer.global_shader_parameter_set("snow", snow)
+
+## The Ghost Town's night: a purple sky, a pale moonlight and plenty of ambient glow so
+## it is spooky but never pitch black.
+func _apply_ghost(gloom: float) -> void:
+	sun.light_energy = 0.55
+	sun.light_color = Color(0.74, 0.7, 1.0)
+	sun.shadow_opacity = 0.35
+	env.ambient_light_energy = 0.62 * (1.0 - gloom * 0.2)
+	env.ambient_light_color = Color(0.62, 0.54, 0.86)
+	env.background_color = Color(0.13, 0.07, 0.22)
+	env.fog_light_color = Color(0.2, 0.11, 0.3)
+	if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+		var sm := env.sky.sky_material as ProceduralSkyMaterial
+		sm.sky_top_color = Color("160c33")
+		sm.sky_horizon_color = Color("5a2a66")
+		sm.ground_bottom_color = Color("1c1030")
+		sm.ground_horizon_color = Color("5a2a66")
+	if _lamp_mat != null:
+		_lamp_mat.emission_energy_multiplier = 4.5
+	visual.set_night(1.0)
 	RenderingServer.global_shader_parameter_set("wet", rain)
 	RenderingServer.global_shader_parameter_set("snow", snow)
 

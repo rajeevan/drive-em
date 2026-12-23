@@ -72,6 +72,21 @@ func _init():
 		plan.append(["preview_sea", Vector2(240, -30), PI * 0.5, Vector2(0, 0.0), 40, 2.2])
 	if main.force_map == "dunes":
 		plan.append(["preview_dunes", Vector2(-200, 120), PI * 0.25, Vector2(0, 0.0), 40, 2.2])
+	if main.force_map == "ghost":
+		plan = [
+			["ghost_start", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
+			["ghost_drive", Vector2(0, -4), 0.0, Vector2(0, 1.0), 150],
+			["ghost_star", "star", 0.0, Vector2(0, 0.0), 30],
+			["ghost_pick", "star", 0.0, Vector2(0, 1.0), 40],
+			["ghost_village", Vector2(-80, -40), 0.0, Vector2(0, 0.0), 30, 2.6],
+			["ghost_overview", Vector2(0, -4), 0.0, Vector2(0, 0.0), 30, 6.0],
+			["ghost_rider", Vector2(0, 20), 0.0, Vector2(0, 0.6), 60],
+			["ghost_preview", "star", 0.0, Vector2(0, 0.0), 30, 1.25],
+			["ghost_car", Vector2(0, 20), 0.0, Vector2(0, 0.5), 40, 0.6],
+			["preview", Vector2(0, 20), 0.0, Vector2(0, 0.5), 40, 2.2],
+			["picker", null, 0.0, Vector2(0, 0), 20],
+			["settings", null, 0.0, Vector2(0, 0), 20],
+		]
 	if main.force_map == "sea":
 		plan = [
 			["sea_start", Vector2(0, -4), 0.0, Vector2(0, 0.0), 40],
@@ -223,6 +238,9 @@ func _process(_d):
 		main.settings.rider_view = OS.get_environment("RIDER") == "1"
 		if OS.get_environment("BOAT") != "" and main.settings.boat_id != OS.get_environment("BOAT"):
 			main.settings.boat_id = OS.get_environment("BOAT")
+			main._build_car()
+		if main.force_map == "ghost" and main.settings.car_id != "batmobile":
+			main.settings.car_id = "batmobile"
 			main._build_car()
 		main.fuel.level = 0.1 if p[0] == "lowfuel" else 1.0
 		if main.park.riding and not p[0].begins_with("ride"):

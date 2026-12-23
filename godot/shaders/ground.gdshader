@@ -73,6 +73,13 @@ void fragment() {
 		float d = length(cf);
 		float crater = smoothstep(cr, cr * 0.7, d) * 0.22 - smoothstep(cr * 1.25, cr, d) * smoothstep(cr * 0.9, cr * 1.1, d) * 0.12;
 		c = vec3(0.6, 0.6, 0.62) * (0.8 + nn - crater);
+	} else if (map_mode == 6) {
+		// Ghost Town: dusky purple-grey grass with darker patches and a few fallen leaves
+		float nn = noise(p * 0.06) * 0.35 + noise(p * 0.5) * 0.12 + noise(p * 2.3) * 0.05;
+		c = mix(vec3(0.17, 0.16, 0.25), vec3(0.26, 0.25, 0.35), nn);
+		vec2 lc = floor(p * 0.9);
+		float leaf = step(0.965, hash(lc)) * smoothstep(0.2, 0.1, length(fract(p * 0.9) - 0.5));
+		c = mix(c, vec3(0.55, 0.22, 0.04), leaf * 0.8);
 	} else if (map_mode == 1) {
 		float sand = smoothstep(150.0, 235.0, p.x + noise(p * 0.05) * 20.0);
 		vec3 grass = vec3(0.50, 0.68, 0.44);

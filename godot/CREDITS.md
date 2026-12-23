@@ -31,3 +31,10 @@ sounds (Kenney, CC0).
   muscle car, police car, ice cream van, fire truck, monster truck.
 - "Rally Cars Low Poly 3D Models" by Kayque Rotondo, CC0 1.0
   (github.com/kayquer/rally-cars-low-poly-3d-models): family car, Zippy, jeep, pick-up, rally van, rival car.
+
+## Ghost Town
+
+The ghost and bat pictures are drawn in code (`flat_art.gd`) and the ghost pop, spooky horn and
+music-box waltz are synthesised by `tools/ghost_sounds.py`: all our own. Buildings and trees are the
+same Kenney models (CC0) as the other maps, tinted purple. The Bat-mobile is a dark toy car with our
+own bat-wing fins.

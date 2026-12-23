@@ -98,14 +98,18 @@ var _aabb_cache := {}
 ## Graphics quality 0 low, 1 medium, 2 high: how much small scenery there is
 ## and how far you can see (set before generate()).
 var quality := 1
-const MAPS := ["town", "seaside", "dunes", "safari", "jungle", "sea", "race"]
-const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea", "race": "Race Track"}
+const MAPS := ["town", "seaside", "dunes", "ghost", "safari", "jungle", "sea", "race"]
+const MAP_TITLES := {"town": "Toy Town", "seaside": "Seaside", "dunes": "Sand Dunes", "ghost": "Ghost Town", "safari": "Safari Run", "jungle": "Jungle Run", "sea": "Open Sea", "race": "Race Track"}
 var _parts_cache := {}
 var _scene_cache := {}
 
 func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	rng.seed = seed_value
 	map_id = which if MAPS.has(which) else "town"
+	var want_tint := GHOST_TINT if map_id == "ghost" else Color.WHITE
+	if want_tint != tint:
+		tint = want_tint
+		_mat_cache.clear()
 	title = MAP_TITLES[map_id]
 	if is_run():
 		RunTrack.new().build(self, map_id)
@@ -135,10 +139,13 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	match map_id:
 		"seaside": _seaside_outer()
 		"dunes": _dunes_outer()
+		"ghost": _ghost_outer()
 		_: _build_outer_ring()
 	_build_road_features()
 	_build_pickup_spots()
 	_choose_potholes()
+	if map_id == "ghost":
+		_ghost_crook()
 	# the hand-made colliders were rough circles: keep only water and the car wash,
 	# and give every model a snug one from its real shape instead
 	_bend_world()
@@ -153,6 +160,8 @@ func generate(seed_value := 7, which := "town", track_id := "park") -> void:
 	_build_potholes()
 	_scatter_details()
 	_place_pushables()
+	if map_id == "ghost":
+		_build_ghost_props()
 	_finish()
 
 func _finish() -> void:
@@ -194,6 +203,8 @@ func parts(path: String) -> Array:
 const RECOLOUR := {"leafsGreen": Color("6aa85a"), "grass": Color("7fb36a"), "woodBark": Color("8a6448"),
 	"dirt": Color("b89a7c"), "colorRed": Color("d9535c"), "leafsDark": Color("4a8a52")}
 static var _mat_cache := {}
+## Multiplies every model's colour (the Ghost Town is dusky purple). White = no change.
+static var tint := Color.WHITE
 
 ## Every model gets a matte finish (no shine), and some colours are softened.
 static func _recolour(mesh: Mesh) -> Mesh:
@@ -206,6 +217,7 @@ static func _recolour(mesh: Mesh) -> Mesh:
 			var nm: StandardMaterial3D = m.duplicate()
 			if RECOLOUR.has(m.resource_name):
 				nm.albedo_color = RECOLOUR[m.resource_name]
+			nm.albedo_color *= tint
 			nm.roughness = 1.0
 			nm.metallic = 0.0
 			nm.metallic_specular = 0.2
@@ -298,7 +310,7 @@ func _build_ground() -> void:
 	g.mesh = pm
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/ground.gdshader")
-	var mode: int = {"seaside": 1, "dunes": 2, "race": 3}.get(map_id, 0)
+	var mode: int = {"seaside": 1, "dunes": 2, "ghost": 6, "race": 3}.get(map_id, 0)
 	if map_id == "race":
 		mode = {"park": 3, "city": 4, "moon": 5, "space": 3}[race_track_id]
 	mat.set_shader_parameter("map_mode", mode)
@@ -318,6 +330,8 @@ func _build_ground() -> void:
 	var hill_cols := [Color("6f9a72"), Color("5e8a7a"), Color("86a87e"), Color("74965a")]
 	if map_id == "dunes":
 		hill_cols = [Color("d9bd86"), Color("cfae72"), Color("e3c993"), Color("c9a468")]
+	elif map_id == "ghost":
+		hill_cols = [Color("3a2d52"), Color("2f2646"), Color("453562"), Color("35294d")]
 	var n := 44
 	for i in n:
 		var a := i * TAU / n + range_f(-0.05, 0.05)
@@ -345,6 +359,9 @@ func _build_ground() -> void:
 	var e := HALF
 	var red := _flat_mat(Color("e63946"))
 	var white := _flat_mat(Color("ffffff"))
+	if map_id == "ghost":   # a spooky fence: black and purple railings
+		red = _flat_mat(Color("221a30"))
+		white = _flat_mat(Color("5a3f86"))
 	var t := -e
 	var k := 0
 	while t < e:
@@ -403,6 +420,9 @@ func _build_blocks() -> void:
 				continue
 			if map_id == "dunes":
 				_dunes_block(rect, ix, iz, r)
+				continue
+			if map_id == "ghost":
+				_ghost_block(rect, ix, iz, r)
 				continue
 			match zone:
 				GameData.Zone.TOWN:
@@ -549,6 +569,150 @@ func _dunes_outer() -> void:
 		else:
 			put(pick(["nature/cactus_tall", "nature/cactus_short", "nature/rock_tallA", "nature/rock_largeC"]), x, z, range_f(0, TAU), range_f(7.0, 10.0))
 		placed += 1
+
+# ------------------------------------------------------------------ ghost town
+
+## The Ghost Town's dusky colour (multiplies every model's colours).
+const GHOST_TINT := Color(0.84, 0.74, 0.96)
+var ghost_props: Array = []   # {k: "pumpkin" | "grave", p: Vector2 (grid space), rot, s}
+
+const GHOST_HOUSES := ["city-suburban/building-type-a", "city-suburban/building-type-c", "city-suburban/building-type-e",
+	"city-suburban/building-type-h", "city-suburban/building-type-i", "city-suburban/building-type-k",
+	"city-suburban/building-type-l", "city-suburban/building-type-o", "city-suburban/building-type-p"]
+const GHOST_TREES := ["nature/tree_tall_dark", "nature/tree_default_dark", "nature/tree_detailed_dark", "nature/tree_fat_darkh"]
+
+func _ghost_prop(k: String, p: Vector2, s := 1.0) -> void:
+	ghost_props.append({"k": k, "p": p, "rot": range_f(0, TAU), "s": s})
+
+## The middle of town is a village of crooked houses; around it graveyards,
+## gloomy woods and more houses.
+func _ghost_block(rect: Rect2, ix: int, iz: int, r: float) -> void:
+	var c := rect.get_center()
+	var village := (ix == 2 or ix == 3) and (iz == 2 or iz == 3)
+	if village or r < 0.3:
+		_ring_of(rect, GHOST_HOUSES, Vector2(8.0, 9.5), 17.0, 8.0, 11.0)
+		for i in 7:
+			var x := c.x + range_f(-18, 18)
+			var z := c.y + range_f(-18, 18)
+			if _blocked_raw(x, z, 3.0):
+				continue
+			if i < 3:
+				_tree(x, z, GHOST_TREES, 6.5)
+			else:
+				_ghost_prop("pumpkin", Vector2(x, z), range_f(0.9, 1.6))
+		# pumpkins on the doorsteps
+		for k in 10:
+			var p := Vector2(range_f(rect.position.x + 2, rect.end.x - 2), range_f(rect.position.y + 2, rect.end.y - 2))
+			if minf(minf(p.x - rect.position.x, rect.end.x - p.x), minf(p.y - rect.position.y, rect.end.y - p.y)) < 5.5:
+				_ghost_prop("pumpkin", p, range_f(0.8, 1.3))
+	elif r < 0.65:
+		_graveyard(rect)
+	else:
+		_haunted_wood(rect)
+
+func _graveyard(rect: Rect2) -> void:
+	var c := rect.get_center()
+	# rows of gravestones with a few dead trees and a bench
+	var gx := rect.position.x + 8.0
+	var row := 0
+	while gx < rect.end.x - 8.0:
+		var gz := rect.position.y + 8.0
+		while gz < rect.end.y - 8.0:
+			if absf(gx - c.x) > 5.0 or absf(gz - c.y) > 5.0:
+				if rng.randf() < 0.75:
+					_ghost_prop("grave", Vector2(gx + range_f(-0.8, 0.8), gz + range_f(-0.8, 0.8)), 1.0 + rng.randf() * 0.4)
+			gz += 6.5
+		gx += 7.0
+		row += 1
+	for k in 5:
+		var a := rng.randf() * TAU
+		var d := range_f(10.0, 26.0)
+		var p := c + Vector2(cos(a), sin(a)) * d
+		if rect.has_point(p) and not _blocked_raw(p.x, p.y, 3.0):
+			_tree(p.x, p.y, GHOST_TREES, 7.0)
+	put("graveyard/bench", c.x, c.y + 4.0, PI, 2.9)
+	for k in 4:
+		_ghost_prop("pumpkin", Vector2(c.x + range_f(-6, 6), c.y + range_f(-6, 6)), range_f(0.9, 1.4))
+
+func _haunted_wood(rect: Rect2) -> void:
+	for i in 16:
+		var x := range_f(rect.position.x + 3, rect.end.x - 3)
+		var z := range_f(rect.position.y + 3, rect.end.y - 3)
+		if _blocked_raw(x, z, 3.0):
+			continue
+		if rng.randf() < 0.8:
+			_tree(x, z, GHOST_TREES, range_f(6.0, 8.5))
+		else:
+			put(pick(["nature/stump_oldTall", "nature/log_large"]), x, z, range_f(0, TAU), 5.0)
+			circle(x, z, 0.9, "tree")
+	for i in 8:
+		var p := Vector2(range_f(rect.position.x + 3, rect.end.x - 3), range_f(rect.position.y + 3, rect.end.y - 3))
+		if not _blocked_raw(p.x, p.y, 2.0):
+			_ghost_prop("pumpkin", p, range_f(0.8, 1.4))
+	for i in 10:
+		put("nature/mushroom_red", range_f(rect.position.x, rect.end.x), range_f(rect.position.y, rect.end.y), range_f(0, TAU), 5.0)
+
+func _ghost_outer() -> void:
+	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
+	var placed := 0
+	var tries := 0
+	while placed < 110 and tries < 3000:
+		tries += 1
+		var x := range_f(-HALF + 4.0, HALF - 4.0)
+		var z := range_f(-HALF + 4.0, HALF - 4.0)
+		if absf(x) < inner and absf(z) < inner:
+			continue
+		if _blocked_raw(x, z, 3.5):
+			continue
+		var q := rng.randf()
+		if q < 0.7:
+			_tree(x, z, GHOST_TREES, range_f(6.0, 9.0))
+		elif q < 0.85:
+			_ghost_prop("grave", Vector2(x, z), range_f(1.0, 1.5))
+		else:
+			_ghost_prop("pumpkin", Vector2(x, z), range_f(1.0, 1.8))
+		placed += 1
+
+## Crooked houses: every building leans a little, each a different way.
+func _ghost_crook() -> void:
+	for i in recorded.size():
+		var path: String = recorded[i][0]
+		if not (path.begins_with("city-suburban/building-type") or path.begins_with("city-commercial/building")):
+			continue
+		var t: Transform3D = recorded[i][1]
+		t.basis = t.basis * Basis(Vector3.RIGHT, range_f(-0.09, 0.09)) * Basis(Vector3.BACK, range_f(-0.09, 0.09))
+		recorded[i][1] = t
+
+## Pumpkins and gravestones, built in the bent world (one MultiMesh per kind).
+func _build_ghost_props() -> void:
+	var by_kind := {}
+	for gp in ghost_props:
+		var q := warp(gp.p)
+		if on_road(q.x, q.y, 2.0) or _blocked_raw(q.x, q.y, 1.0 * gp.s):
+			continue
+		var kind: String = gp.k
+		if kind == "grave":
+			kind = "grave%d" % (rng.randi() % 2)
+		if not by_kind.has(kind):
+			by_kind[kind] = []
+		var s: float = gp.s
+		by_kind[kind].append(Transform3D(Basis(Vector3.UP, gp.rot) * Basis.from_scale(Vector3.ONE * s), Vector3(q.x, GROUND_LIFT, q.y)))
+		if gp.k == "grave":
+			circle(q.x, q.y, 0.7 * s, "rock")
+		else:
+			add_bump(q, 0.9 * s)   # a pumpkin is small enough to drive over
+	for kind in by_kind:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = GhostProps.pumpkin() if kind == "pumpkin" else GhostProps.grave(int(kind.substr(5)))
+		var xs: Array = by_kind[kind]
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.custom_aabb = AABB(Vector3(-HALF - 40, -2, -HALF - 40), Vector3(HALF * 2 + 80, 6, HALF * 2 + 80))
+		add_child(mmi)
 
 func _seaside_outer() -> void:
 	var inner: float = ROADS[-1] + ROAD_W * 0.5 + 4.0
@@ -1382,6 +1546,7 @@ func zone_at(x: float, z: float) -> int:
 			return GameData.zone_at(q.x, q.y)
 		"seaside", "sea": return GameData.Zone.BEACH
 		"dunes": return GameData.Zone.SAFARI
+		"ghost": return GameData.Zone.TOWN
 	return run_zone
 
 ## Safari Run and Jungle Run are tracks; the others are open worlds with roads.
@@ -1440,6 +1605,8 @@ func _scatter_details() -> void:
 	var n: int = [0, 350, 900][clampi(quality, 0, 2)]
 	var small := ["nature/flower_purpleA", "nature/flower_redA", "nature/flower_yellowA", "nature/grass_large",
 		"nature/grass_leafsLarge", "nature/plant_bush", "nature/mushroom_red"]
+	if map_id == "ghost":
+		small = ["nature/grass_large", "nature/grass_leafsLarge", "nature/mushroom_red", "nature/plant_bush", "nature/flower_purpleA"]
 	var placed := 0
 	var tries := 0
 	while placed < n and tries < n * 6:
@@ -1472,7 +1639,7 @@ var _wp := [0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
 ## Seed 7 is the original layout; any other seed gives a fresh set of curves.
 func _set_warp(seed_value: int) -> void:
 	if seed_value == 7:
-		var ph: float = {"town": 0.0, "seaside": 1.7, "dunes": 3.1}.get(map_id, 0.0)
+		var ph: float = {"town": 0.0, "seaside": 1.7, "dunes": 3.1, "ghost": 5.2}.get(map_id, 0.0)
 		_wp = [ph, ph * 2.0, ph * 1.5, ph, 1.0, 1.0]
 		return
 	var r := RandomNumberGenerator.new()
@@ -1878,9 +2045,9 @@ func _build_road_surfaces() -> void:
 			var i0: float = side * (hw + WALK)
 			var i1: float = side * (hw + WALK + HILL_SKIRT)
 			_strip(slope, hl.r, hl.v, hl.a, hl.b, minf(i0, i1), maxf(i0, i1), 0.03, Color.WHITE, 3, true)
-	var walk_col := Color("d8c9a6") if map_id == "dunes" else Color("cfcac0")
+	var walk_col := Color("d8c9a6") if map_id == "dunes" else (Color("8d849f") if map_id == "ghost" else Color("cfcac0"))
 	_add_surface(walk, _surface_mat(walk_col, 0.03))
-	_add_surface(road, _surface_mat(Color("6e6f78"), 0.18))
+	_add_surface(road, _surface_mat(Color("7a7a86") if map_id == "ghost" else Color("6e6f78"), 0.18))
 	_add_surface(paint, _surface_mat(Color.WHITE, 0.0, true))
 	_add_surface(slope, _surface_mat(Color.WHITE, 0.0, true))
 
@@ -1890,6 +2057,8 @@ func _ground_col(q: Vector2) -> Color:
 	match map_id:
 		"dunes":
 			c = Color(0.86, 0.75, 0.53)
+		"ghost":
+			c = Color(0.16, 0.15, 0.23)
 		"seaside":
 			c = Color(0.50, 0.68, 0.44).lerp(Color(0.89, 0.81, 0.62), smoothstep(150.0, 235.0, q.x))
 		_:
