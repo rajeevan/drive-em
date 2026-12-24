@@ -1521,7 +1521,8 @@ func _place(path: String, t: Transform3D, flat: bool) -> void:
 	_batch(path, t)
 	if path.begins_with("city-roads/light"):
 		var lb := model_aabb(path)
-		var head := t * Vector3(lb.get_center().x, lb.end.y - 0.25, lb.get_center().z + lb.size.z * 0.3)
+		# the lamp hangs at the far end of the arm, at the very top of the pole (model units)
+		var head := t * Vector3(lb.get_center().x, lb.end.y - 0.03, lb.position.z + 0.04)
 		lamps.append(head)
 	var fp := footprint(path, s)
 	var xf := Transform2D(-rot, Vector2(x, z))
